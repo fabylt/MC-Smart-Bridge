@@ -8,6 +8,8 @@ import {
   CloudUpload,
   ExternalLink,
   ImagePlus,
+  Link2,
+  Minus,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -69,6 +71,10 @@ export function RecipeReviewPanel({
   const [duplicateCheck, setDuplicateCheck] = useState<DuplicateCheckResult>(initialDuplicateCheck);
   const [forceReimport, setForceReimport] = useState(false);
   const [customMultiplier, setCustomMultiplier] = useState(String(initialRecipe.appliedMultiplier));
+  const [servingsInput, setServingsInput] = useState(String(initialRecipe.targetServings));
+  const [autoScaleFromIngredient, setAutoScaleFromIngredient] = useState(true);
+  const [ingredientDrafts, setIngredientDrafts] = useState<Record<string, string>>({});
+  const [lastScaleNote, setLastScaleNote] = useState<string | null>(null);
   const [rescaling, setRescaling] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -82,18 +88,115 @@ export function RecipeReviewPanel({
     [recipe.proposedChanges]
   );
 
+  function syncScaledRecipe(next: ConvertedRecipe, note: string | null) {
+    setRecipe(next);
+    setCustomMultiplier(String(next.appliedMultiplier));
+    setServingsInput(String(next.targetServings));
+    setIngredientDrafts({});
+    setLastScaleNote(note);
+  }
+
   async function handleRescale(nextMult: number) {
-    if (!Number.isFinite(nextMult) || nextMult < 0.5 || nextMult > 3.0) return;
+    if (!Number.isFinite(nextMult) || nextMult < 0.25 || nextMult > 4.0) return;
     setError(null);
     setRescaling(true);
     try {
-      const res = await api.rescaleRecipe(recipe, nextMult);
-      setRecipe(res.recipe);
-      setCustomMultiplier(String(res.recipe.appliedMultiplier));
+      const res = await api.rescaleRecipe(recipe, { multiplier: nextMult });
+      syncScaledRecipe(
+        res.recipe,
+        `Moltiplicatore impostato a ${res.recipe.appliedMultiplier}x (${res.recipe.targetServings} porzioni).`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Errore nel riproporzionamento.');
     } finally {
       setRescaling(false);
+    }
+  }
+
+  async function handleRescaleByServings(nextServings: number) {
+    const rounded = Math.round(nextServings);
+    if (!Number.isFinite(rounded) || rounded < 1 || rounded > 24) {
+      setServingsInput(String(recipe.targetServings));
+      return;
+    }
+    if (rounded === recipe.targetServings) {
+      setServingsInput(String(rounded));
+      return;
+    }
+    setError(null);
+    setRescaling(true);
+    try {
+      const res = await api.rescaleRecipe(recipe, { targetServings: rounded });
+      syncScaledRecipe(
+        res.recipe,
+        `Ricalcolato per ${res.recipe.targetServings} ${res.recipe.targetServings === 1 ? 'persona' : 'persone'} (${res.recipe.appliedMultiplier}x).`
+      );
+    } catch (err) {
+      setServingsInput(String(recipe.targetServings));
+      setError(err instanceof Error ? err.message : 'Errore nel ricalcolo porzioni.');
+    } finally {
+      setRescaling(false);
+    }
+  }
+
+  async function handleRescaleByIngredient(
+    ingredientId: string,
+    newAmount: number,
+    ingredientName: string,
+    unit: string
+  ) {
+    if (!Number.isFinite(newAmount) || newAmount <= 0) return;
+    setError(null);
+    setRescaling(true);
+    try {
+      const res = await api.rescaleRecipe(recipe, {
+        anchorIngredientId: ingredientId,
+        anchorAmount: newAmount,
+      });
+      const label = ingredientName.trim() || 'ingrediente';
+      const unitLabel = unit.trim() ? ` ${unit.trim()}` : '';
+      syncScaledRecipe(
+        res.recipe,
+        `Riproporzionato su ${label} (${newAmount}${unitLabel}) → ${res.recipe.appliedMultiplier}x (${res.recipe.targetServings} porz.).`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Errore nel riproporzionamento da ingrediente.');
+    } finally {
+      setRescaling(false);
+    }
+  }
+
+  function commitIngredientAmount(ing: RecipeIngredient) {
+    const raw = ingredientDrafts[ing.id];
+    if (raw === undefined) return;
+
+    const trimmed = raw.trim();
+    setIngredientDrafts((prev) => {
+      const next = { ...prev };
+      delete next[ing.id];
+      return next;
+    });
+
+    if (trimmed === '') {
+      updateIngredient(ing.id, { amount: null });
+      return;
+    }
+
+    const parsed = Number(trimmed.replace(',', '.'));
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+
+    if (ing.amount !== null && Math.abs(parsed - ing.amount) < 1e-6) {
+      return;
+    }
+
+    const hasNumericBase =
+      (ing.originalAmount !== null && ing.originalAmount > 0) ||
+      (ing.amount !== null && ing.amount > 0);
+
+    if (autoScaleFromIngredient && parsed > 0 && hasNumericBase) {
+      void handleRescaleByIngredient(ing.id, parsed, ing.name, ing.unit);
+    } else {
+      updateIngredient(ing.id, { amount: parsed });
     }
   }
 
@@ -429,22 +532,44 @@ export function RecipeReviewPanel({
                   htmlFor="recipe-servings"
                   className="block text-xs font-medium text-slate-600 mb-1.5"
                 >
-                  Porzioni target
+                  Porzioni target (ricalcola)
                 </label>
-                <input
-                  id="recipe-servings"
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={recipe.targetServings}
-                  onChange={(e) =>
-                    setRecipe((prev) => ({
-                      ...prev,
-                      targetServings: Math.max(1, Number(e.target.value) || 1),
-                    }))
-                  }
-                  className="w-full h-10 px-3 text-sm font-mono tabular-nums text-slate-900 border border-slate-300 rounded-lg"
-                />
+                <div className="flex items-center">
+                  <button
+                    type="button"
+                    disabled={rescaling || recipe.targetServings <= 1}
+                    onClick={() => handleRescaleByServings(recipe.targetServings - 1)}
+                    aria-label="Riduci porzioni target"
+                    className="h-10 w-9 shrink-0 inline-flex items-center justify-center text-slate-700 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 border border-r-0 border-slate-300 rounded-l-lg transition-colors"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    id="recipe-servings"
+                    type="number"
+                    min={1}
+                    max={24}
+                    disabled={rescaling}
+                    value={servingsInput}
+                    onChange={(e) => setServingsInput(e.target.value)}
+                    onBlur={() => handleRescaleByServings(Number(servingsInput))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    className="w-full h-10 px-2 text-center text-sm font-mono tabular-nums text-slate-900 border border-slate-300 focus:outline-none focus:border-[#166534]"
+                  />
+                  <button
+                    type="button"
+                    disabled={rescaling || recipe.targetServings >= 24}
+                    onClick={() => handleRescaleByServings(recipe.targetServings + 1)}
+                    aria-label="Aumenta porzioni target"
+                    className="h-10 w-9 shrink-0 inline-flex items-center justify-center text-slate-700 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 border border-l-0 border-slate-300 rounded-r-lg transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
               <div>
                 <label
@@ -670,62 +795,121 @@ export function RecipeReviewPanel({
       </section>
 
       {/* Smart Scaling Bar */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">
-            Riproporzionamento Intelligente (Originale: {recipe.originalServings} porz. → Target:{' '}
-            {recipe.targetServings} porz.)
-          </h3>
-          <p className="text-xs text-slate-600 mt-0.5">
-            Sale, spezie, aglio, zucchero e olio soffritto restano limitati a max 1,2x–1,3x con
-            arrotondamento pratico ai 5/10 g e uova intere.
-          </p>
-        </div>
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Riproporzionamento Intelligente (Originale: {recipe.originalServings} porz. → Target:{' '}
+              {recipe.targetServings} porz.)
+            </h3>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Cambia persone, moltiplicatore o la quantità di un singolo ingrediente: sale, spezie,
+              aglio, zucchero e olio restano limitati a max 1,2x–1,3x.
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
-            {MULTIPLIER_PRESETS.map((m) => (
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Servings quick stepper */}
+            <div className="flex items-center gap-1.5">
+              <label
+                htmlFor="bar-servings"
+                className="text-xs font-medium text-slate-600 whitespace-nowrap"
+              >
+                Persone
+              </label>
+              <div className="inline-flex items-center">
+                <button
+                  type="button"
+                  disabled={rescaling || recipe.targetServings <= 1}
+                  onClick={() => handleRescaleByServings(recipe.targetServings - 1)}
+                  aria-label="Riduci persone"
+                  className="h-9 w-8 inline-flex items-center justify-center text-slate-700 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 border border-r-0 border-slate-300 rounded-l-lg transition-colors"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  id="bar-servings"
+                  type="number"
+                  min={1}
+                  max={24}
+                  disabled={rescaling}
+                  value={servingsInput}
+                  onChange={(e) => setServingsInput(e.target.value)}
+                  onBlur={() => handleRescaleByServings(Number(servingsInput))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  className="w-14 h-9 px-2 text-center text-xs font-mono tabular-nums text-slate-900 border border-slate-300 focus:outline-none focus:border-[#166534]"
+                />
+                <button
+                  type="button"
+                  disabled={rescaling || recipe.targetServings >= 24}
+                  onClick={() => handleRescaleByServings(recipe.targetServings + 1)}
+                  aria-label="Aumenta persone"
+                  className="h-9 w-8 inline-flex items-center justify-center text-slate-700 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 border border-l-0 border-slate-300 rounded-r-lg transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
+              {MULTIPLIER_PRESETS.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={rescaling}
+                  onClick={() => handleRescale(m)}
+                  className={`px-3 py-1.5 text-xs font-mono font-medium rounded-md transition-colors whitespace-nowrap ${
+                    Math.abs(recipe.appliedMultiplier - m) < 0.01
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {m}x
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="custom-mult" className="sr-only">
+                Moltiplicatore personalizzato
+              </label>
+              <input
+                id="custom-mult"
+                type="number"
+                min={0.25}
+                max={4.0}
+                step={0.1}
+                value={customMultiplier}
+                onChange={(e) => setCustomMultiplier(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    void handleRescale(Number(customMultiplier));
+                  }
+                }}
+                className="w-20 h-9 px-2.5 text-xs font-mono tabular-nums text-slate-900 border border-slate-300 rounded-lg"
+              />
               <button
-                key={m}
                 type="button"
                 disabled={rescaling}
-                onClick={() => handleRescale(m)}
-                className={`px-3 py-1.5 text-xs font-mono font-medium rounded-md transition-colors whitespace-nowrap ${
-                  Math.abs(recipe.appliedMultiplier - m) < 0.01
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => handleRescale(Number(customMultiplier))}
+                className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap"
               >
-                {m}x
+                <RefreshCw className={`w-3.5 h-3.5 ${rescaling ? 'animate-spin' : ''}`} />
+                <span>Ricalcola</span>
               </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="custom-mult" className="sr-only">
-              Moltiplicatore personalizzato
-            </label>
-            <input
-              id="custom-mult"
-              type="number"
-              min={0.5}
-              max={3.0}
-              step={0.1}
-              value={customMultiplier}
-              onChange={(e) => setCustomMultiplier(e.target.value)}
-              className="w-20 h-9 px-2.5 text-xs font-mono tabular-nums text-slate-900 border border-slate-300 rounded-lg"
-            />
-            <button
-              type="button"
-              disabled={rescaling}
-              onClick={() => handleRescale(Number(customMultiplier))}
-              className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${rescaling ? 'animate-spin' : ''}`} />
-              <span>Ricalcola</span>
-            </button>
+            </div>
           </div>
         </div>
+
+        {lastScaleNote && (
+          <p className="text-xs font-medium text-[#166534] bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+            {lastScaleNote}
+          </p>
+        )}
       </section>
 
       {/* Human-in-the-Loop AI Proposed Changes */}
@@ -822,23 +1006,35 @@ export function RecipeReviewPanel({
 
       {/* Ingredients Table */}
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold text-slate-900">
               Ingredienti ({recipe.ingredients.length})
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
-              Quantità scalate con bilancia integrata (⚖️) e flag condimento non lineare.
+              Modifica una quantità e premi Invio (o clicca l’icona catena) per riproporzionare
+              automaticamente l’intera ricetta su quel componente.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={addIngredient}
-            className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Aggiungi ingrediente</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoScaleFromIngredient}
+                onChange={(e) => setAutoScaleFromIngredient(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-[#166534] focus:ring-[#166534]"
+              />
+              <span>Ricalcola tutto al cambio quantità</span>
+            </label>
+            <button
+              type="button"
+              onClick={addIngredient}
+              className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Aggiungi ingrediente</span>
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -851,85 +1047,136 @@ export function RecipeReviewPanel({
                 <th className="py-2.5 px-2 w-24">Unità</th>
                 <th className="py-2.5 px-2 w-32">Tipo</th>
                 <th className="py-2.5 px-2 w-24 text-center">Bilancia</th>
-                <th className="py-2.5 pl-2 w-10">
+                <th className="py-2.5 pl-2 w-20 text-right">
                   <span className="sr-only">Azioni</span>
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {recipe.ingredients.map((ing) => (
-                <tr key={ing.id} className="hover:bg-slate-50/60">
-                  <td className="py-2 pr-3 min-w-[200px]">
-                    <input
-                      type="text"
-                      aria-label={`Nome ingrediente ${ing.name}`}
-                      value={ing.name}
-                      onChange={(e) => updateIngredient(ing.id, { name: e.target.value })}
-                      className="w-full h-9 px-2.5 text-sm text-slate-900 bg-transparent border border-transparent hover:border-slate-200 focus:bg-white focus:border-[#166534] rounded-md"
-                    />
-                  </td>
-                  <td className="py-2 px-2 text-right font-mono tabular-nums text-xs text-slate-500">
-                    {ing.originalAmount !== null ? ing.originalAmount : '—'}
-                  </td>
-                  <td className="py-2 px-2">
-                    <input
-                      type="number"
-                      step="any"
-                      aria-label={`Quantità scalata per ${ing.name}`}
-                      value={ing.amount ?? ''}
-                      onChange={(e) =>
-                        updateIngredient(ing.id, {
-                          amount: e.target.value === '' ? null : Number(e.target.value),
-                        })
-                      }
-                      className="w-full h-9 px-2 text-right text-sm font-mono tabular-nums text-slate-900 border border-slate-200 rounded-md focus:border-[#166534]"
-                    />
-                  </td>
-                  <td className="py-2 px-2">
-                    <input
-                      type="text"
-                      aria-label={`Unità per ${ing.name}`}
-                      value={ing.unit}
-                      onChange={(e) => updateIngredient(ing.id, { unit: e.target.value })}
-                      className="w-full h-9 px-2 text-sm text-slate-700 border border-slate-200 rounded-md focus:border-[#166534]"
-                    />
-                  </td>
-                  <td className="py-2 px-2">
-                    <button
-                      type="button"
-                      onClick={() => updateIngredient(ing.id, { isSeasoning: !ing.isSeasoning })}
-                      className="text-xs text-slate-600 hover:text-slate-900 underline decoration-dotted underline-offset-4 whitespace-nowrap"
-                    >
-                      {ing.isSeasoning ? 'Condimento (≤1,3x)' : 'Base (1,5x)'}
-                    </button>
-                  </td>
-                  <td className="py-2 px-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => updateIngredient(ing.id, { weighInBowl: !ing.weighInBowl })}
-                      aria-label={`Bilancia integrata per ${ing.name}`}
-                      aria-pressed={ing.weighInBowl}
-                      className={`h-8 w-8 inline-flex items-center justify-center rounded-md border transition-colors ${
-                        ing.weighInBowl
-                          ? 'bg-emerald-50 border-emerald-200 text-[#166534]'
-                          : 'bg-white border-slate-200 text-slate-400'
-                      }`}
-                    >
-                      <Scale className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                  <td className="py-2 pl-2 text-right">
-                    <button
-                      type="button"
-                      onClick={() => removeIngredient(ing.id)}
-                      aria-label={`Rimuovi ${ing.name}`}
-                      className="h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {recipe.ingredients.map((ing) => {
+                const draftVal = ingredientDrafts[ing.id];
+                const displayVal = draftVal !== undefined ? draftVal : ing.amount ?? '';
+                const parsedCandidate =
+                  draftVal !== undefined
+                    ? Number(draftVal.trim().replace(',', '.'))
+                    : ing.amount ?? 0;
+                const canAnchorRescale =
+                  Number.isFinite(parsedCandidate) &&
+                  parsedCandidate > 0 &&
+                  ((ing.originalAmount !== null && ing.originalAmount > 0) ||
+                    (ing.amount !== null && ing.amount > 0));
+
+                return (
+                  <tr key={ing.id} className="hover:bg-slate-50/60">
+                    <td className="py-2 pr-3 min-w-[200px]">
+                      <input
+                        type="text"
+                        aria-label={`Nome ingrediente ${ing.name}`}
+                        value={ing.name}
+                        onChange={(e) => updateIngredient(ing.id, { name: e.target.value })}
+                        className="w-full h-9 px-2.5 text-sm text-slate-900 bg-transparent border border-transparent hover:border-slate-200 focus:bg-white focus:border-[#166534] rounded-md"
+                      />
+                    </td>
+                    <td className="py-2 px-2 text-right font-mono tabular-nums text-xs text-slate-500">
+                      {ing.originalAmount !== null ? ing.originalAmount : '—'}
+                    </td>
+                    <td className="py-2 px-2">
+                      <input
+                        type="number"
+                        step="any"
+                        min={0}
+                        disabled={rescaling}
+                        aria-label={`Quantità scalata per ${ing.name}`}
+                        value={displayVal}
+                        onChange={(e) =>
+                          setIngredientDrafts((prev) => ({ ...prev, [ing.id]: e.target.value }))
+                        }
+                        onBlur={() => commitIngredientAmount(ing)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          } else if (e.key === 'Escape') {
+                            setIngredientDrafts((prev) => {
+                              const next = { ...prev };
+                              delete next[ing.id];
+                              return next;
+                            });
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="w-full h-9 px-2 text-right text-sm font-mono tabular-nums text-slate-900 border border-slate-200 rounded-md focus:border-[#166534]"
+                      />
+                    </td>
+                    <td className="py-2 px-2">
+                      <input
+                        type="text"
+                        aria-label={`Unità per ${ing.name}`}
+                        value={ing.unit}
+                        onChange={(e) => updateIngredient(ing.id, { unit: e.target.value })}
+                        className="w-full h-9 px-2 text-sm text-slate-700 border border-slate-200 rounded-md focus:border-[#166534]"
+                      />
+                    </td>
+                    <td className="py-2 px-2">
+                      <button
+                        type="button"
+                        onClick={() => updateIngredient(ing.id, { isSeasoning: !ing.isSeasoning })}
+                        className="text-xs text-slate-600 hover:text-slate-900 underline decoration-dotted underline-offset-4 whitespace-nowrap"
+                      >
+                        {ing.isSeasoning
+                          ? 'Condimento (≤1,3x)'
+                          : `Base (${recipe.appliedMultiplier}x)`}
+                      </button>
+                    </td>
+                    <td className="py-2 px-2 text-center">
+                      <button
+                        type="button"
+                        onClick={() => updateIngredient(ing.id, { weighInBowl: !ing.weighInBowl })}
+                        aria-label={`Bilancia integrata per ${ing.name}`}
+                        aria-pressed={ing.weighInBowl}
+                        className={`h-8 w-8 inline-flex items-center justify-center rounded-md border transition-colors ${
+                          ing.weighInBowl
+                            ? 'bg-emerald-50 border-emerald-200 text-[#166534]'
+                            : 'bg-white border-slate-200 text-slate-400'
+                        }`}
+                      >
+                        <Scale className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                    <td className="py-2 pl-2 text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          disabled={rescaling || !canAnchorRescale}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            if (canAnchorRescale) {
+                              void handleRescaleByIngredient(
+                                ing.id,
+                                parsedCandidate,
+                                ing.name,
+                                ing.unit
+                              );
+                            }
+                          }}
+                          title="Proporziona tutta la ricetta in base a questo ingrediente"
+                          aria-label={`Proporziona tutta la ricetta su ${ing.name}`}
+                          className="h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-[#166534] hover:bg-emerald-50 disabled:opacity-30 transition-colors"
+                        >
+                          <Link2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeIngredient(ing.id)}
+                          aria-label={`Rimuovi ${ing.name}`}
+                          className="h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

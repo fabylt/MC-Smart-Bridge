@@ -193,13 +193,27 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  rescaleRecipe: (recipe: ConvertedRecipe, multiplier: number) =>
+  rescaleRecipe: (
+    recipe: ConvertedRecipe,
+    options:
+      | number
+      | {
+          multiplier?: number;
+          targetServings?: number;
+          anchorIngredientId?: string;
+          anchorAmount?: number;
+        }
+  ) =>
     apiFetch<{
       recipe: ConvertedRecipe;
       mcPayloadPreview: Record<string, unknown>;
     }>('/api/recipes/rescale', {
       method: 'POST',
-      body: JSON.stringify({ recipe, multiplier }),
+      body: JSON.stringify(
+        typeof options === 'number'
+          ? { recipe, multiplier: options }
+          : { recipe, ...options }
+      ),
     }),
 
   uploadCoverImage: (file: File) => {

@@ -1,5 +1,6 @@
 import type {
   BowlCapacityReport,
+  ConvertedRecipe,
   RecipeIngredient,
   RecipeStep,
 } from '../../src/shared/types';
@@ -336,4 +337,143 @@ export function adjustStepDurationForScale(
     if (scaledDown) return Math.max(120, step.durationSec - 150);
   }
   return step.durationSec;
+}
+
+export interface RescaleRecipeOptions {
+  multiplier?: number;
+  targetServings?: number;
+  anchorIngredientId?: string;
+  anchorAmount?: number;
+}
+
+export const MIN_SCALE_MULTIPLIER = 0.25;
+export const MAX_SCALE_MULTIPLIER = 4.0;
+
+function clampMultiplier(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 1.0;
+  return Number(Math.min(MAX_SCALE_MULTIPLIER, Math.max(MIN_SCALE_MULTIPLIER, value)).toFixed(2));
+}
+
+/**
+ * Computes the effective recipe multiplier implied by changing a single ingredient
+ * to `newAmount`, using its `originalAmount` (or inferring base from current multiplier).
+ */
+export function computeMultiplierFromIngredient(
+  ingredient: RecipeIngredient,
+  newAmount: number,
+  currentMultiplier: number
+): number | null {
+  if (!Number.isFinite(newAmount) || newAmount <= 0) return null;
+
+  const safeCurrentMult = Number.isFinite(currentMultiplier) && currentMultiplier > 0 ? currentMultiplier : 1;
+  let baseAmount = ingredient.originalAmount;
+  if (baseAmount === null || baseAmount === undefined || !Number.isFinite(baseAmount) || baseAmount <= 0) {
+    if (ingredient.amount !== null && ingredient.amount !== undefined && ingredient.amount > 0) {
+      const effectiveCur = ingredient.isSeasoning
+        ? computeSeasoningMultiplier(safeCurrentMult)
+        : safeCurrentMult;
+      baseAmount = ingredient.amount / effectiveCur;
+    } else {
+      return null;
+    }
+  }
+
+  return clampMultiplier(newAmount / baseAmount);
+}
+
+/**
+ * Pure, deterministic recipe rescaler supporting three modes:
+ *  1. By explicit `multiplier` (e.g. 1.5x preset or custom number)
+ *  2. By `targetServings` (changing number of people directly)
+ *  3. By `anchorIngredientId` + `anchorAmount` (changing a single ingredient proportionally rescales the whole recipe)
+ */
+export function rescaleRecipe(
+  recipe: ConvertedRecipe,
+  options: RescaleRecipeOptions
+): ConvertedRecipe {
+  const originalServings = Math.max(1, Math.round(recipe.originalServings || 4));
+  const previousMultiplier =
+    Number.isFinite(recipe.appliedMultiplier) && recipe.appliedMultiplier > 0
+      ? recipe.appliedMultiplier
+      : 1;
+
+  let nextMultiplier = previousMultiplier;
+  let explicitTargetServings: number | null = null;
+  let pinnedAnchor: { id: string; amount: number; originalAmount: number | null } | null = null;
+
+  if (
+    options.anchorIngredientId &&
+    typeof options.anchorAmount === 'number' &&
+    Number.isFinite(options.anchorAmount) &&
+    options.anchorAmount > 0
+  ) {
+    const anchor = recipe.ingredients.find((ing) => ing.id === options.anchorIngredientId);
+    if (!anchor) {
+      throw new Error('Ingrediente di riferimento non trovato.');
+    }
+    const derived = computeMultiplierFromIngredient(anchor, options.anchorAmount, previousMultiplier);
+    if (derived === null) {
+      throw new Error('Impossibile riproporzionare da un ingrediente privo di quantità numerica di base.');
+    }
+    nextMultiplier = derived;
+    const effectiveCur = anchor.isSeasoning
+      ? computeSeasoningMultiplier(previousMultiplier)
+      : previousMultiplier;
+    const baseAmt =
+      anchor.originalAmount !== null && anchor.originalAmount > 0
+        ? anchor.originalAmount
+        : anchor.amount && anchor.amount > 0
+          ? Number((anchor.amount / effectiveCur).toFixed(2))
+          : options.anchorAmount;
+    pinnedAnchor = {
+      id: anchor.id,
+      amount: Number(options.anchorAmount.toFixed(2)),
+      originalAmount: baseAmt,
+    };
+  } else if (
+    typeof options.targetServings === 'number' &&
+    Number.isFinite(options.targetServings) &&
+    options.targetServings >= 1
+  ) {
+    const clampedServings = Math.min(24, Math.max(1, Math.round(options.targetServings)));
+    explicitTargetServings = clampedServings;
+    nextMultiplier = clampMultiplier(clampedServings / originalServings);
+  } else if (typeof options.multiplier === 'number' && Number.isFinite(options.multiplier)) {
+    nextMultiplier = clampMultiplier(options.multiplier);
+  } else {
+    throw new Error('Specifica un moltiplicatore, un numero di porzioni o un ingrediente valido.');
+  }
+
+  const scaledIngredients = scaleAllIngredients(recipe.ingredients, nextMultiplier).map((ing) => {
+    if (pinnedAnchor && ing.id === pinnedAnchor.id) {
+      return {
+        ...ing,
+        originalAmount: pinnedAnchor.originalAmount ?? ing.originalAmount,
+        amount: pinnedAnchor.amount,
+      };
+    }
+    return ing;
+  });
+
+  const bowlCapacity = evaluateBowlCapacity(scaledIngredients);
+  const updatedSteps = recipe.steps.map((step) => ({
+    ...step,
+    durationSec: adjustStepDurationForScale(step, previousMultiplier, nextMultiplier),
+  }));
+
+  const targetServings =
+    explicitTargetServings !== null
+      ? explicitTargetServings
+      : pinnedAnchor === null && originalServings <= 4 && nextMultiplier === 1.5
+        ? 5
+        : Math.max(1, Math.round(originalServings * nextMultiplier));
+
+  return {
+    ...recipe,
+    appliedMultiplier: nextMultiplier,
+    targetServings,
+    ingredients: scaledIngredients,
+    steps: updatedSteps,
+    bowlCapacity,
+  };
 }

@@ -25,9 +25,8 @@ import {
 } from './server/lib/envManager';
 import { buildMonsieurCuisinePayload } from './server/lib/mcPayload';
 import {
-  adjustStepDurationForScale,
   evaluateBowlCapacity,
-  scaleAllIngredients,
+  rescaleRecipe,
 } from './server/lib/scaling';
 import {
   claimInitialAdminPassword,
@@ -392,32 +391,23 @@ app.post('/api/recipes/convert', requireAuth, async (req, res) => {
 app.post('/api/recipes/rescale', requireAuth, (req, res) => {
   try {
     const recipe = req.body?.recipe as ConvertedRecipe | undefined;
-    const nextMultiplier = Number(req.body?.multiplier);
-    if (!recipe || !Array.isArray(recipe.ingredients) || !Number.isFinite(nextMultiplier)) {
-      res.status(400).json({ error: 'Dati ricetta o moltiplicatore non validi.' });
+    if (!recipe || !Array.isArray(recipe.ingredients)) {
+      res.status(400).json({ error: 'Dati ricetta non validi.' });
       return;
     }
-    const clampedMult = Number(Math.min(3.0, Math.max(0.5, nextMultiplier)).toFixed(2));
-    const scaledIngredients = scaleAllIngredients(recipe.ingredients, clampedMult);
-    const bowlCapacity = evaluateBowlCapacity(scaledIngredients);
-    const updatedSteps = recipe.steps.map((step) => ({
-      ...step,
-      durationSec: adjustStepDurationForScale(step, recipe.appliedMultiplier, clampedMult),
-    }));
 
-    const targetServings =
-      recipe.originalServings <= 4 && clampedMult === 1.5
-        ? 5
-        : Math.max(1, Math.round(recipe.originalServings * clampedMult));
-
-    const updated: ConvertedRecipe = {
-      ...recipe,
-      appliedMultiplier: clampedMult,
-      targetServings,
-      ingredients: scaledIngredients,
-      steps: updatedSteps,
-      bowlCapacity,
-    };
+    const updated = rescaleRecipe(recipe, {
+      multiplier:
+        req.body?.multiplier !== undefined ? Number(req.body.multiplier) : undefined,
+      targetServings:
+        req.body?.targetServings !== undefined ? Number(req.body.targetServings) : undefined,
+      anchorIngredientId:
+        typeof req.body?.anchorIngredientId === 'string'
+          ? req.body.anchorIngredientId
+          : undefined,
+      anchorAmount:
+        req.body?.anchorAmount !== undefined ? Number(req.body.anchorAmount) : undefined,
+    });
 
     res.json({
       recipe: updated,
