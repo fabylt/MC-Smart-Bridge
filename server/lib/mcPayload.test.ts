@@ -225,3 +225,122 @@ test('buildMonsieurCuisinePayload maps official it-IT categories, legacy aliases
   assert.deepEqual(withGuide.categoryIds, [229]);
   assert.equal(withGuide.complexityId, 109);
 });
+
+test('buildMonsieurCuisinePayload preserves 100% of long machine step instructions without truncation', () => {
+  const appleCakeStep1 =
+    'Sbucciare le mele Golden, tagliarne metà a cubetti e metà a fettine sottili. Raccoglierle in due ciotole separate e irrorarle con il succo di limone per non farle annerire.';
+  const appleCakeStep2 =
+    'Inserire la farfalla nel boccale. Aggiungere le uova, lo zucchero e la scorza di limone grattugiata, quindi montare a velocità 4 per 3 minuti fino a ottenere un composto chiaro e cremoso.';
+  const appleCakeStep3 =
+    "Con la farfalla inserita, aggiungere la cannella in polvere, lo yogurt bianco naturale e l'olio di semi di girasole pesandoli nel boccale. Amalgamare a velocità 3 per 30 secondi.";
+
+  const payload = buildMonsieurCuisinePayload(
+    {
+      ...sampleRecipe,
+      title: 'Torta di mele',
+      steps: [
+        {
+          id: 'a1',
+          stepNumber: 1,
+          instruction: appleCakeStep1,
+          program: 'prep',
+          durationSec: 0,
+          temperatureC: null,
+          speed: null,
+          reverse: false,
+          useBladeCover: false,
+        },
+        {
+          id: 'a2',
+          stepNumber: 2,
+          instruction: appleCakeStep2,
+          program: 'manual',
+          durationSec: 180,
+          temperatureC: null,
+          speed: 4,
+          reverse: false,
+          useBladeCover: false,
+        },
+        {
+          id: 'a3',
+          stepNumber: 3,
+          instruction: appleCakeStep3,
+          program: 'manual',
+          durationSec: 30,
+          temperatureC: null,
+          speed: 3,
+          reverse: false,
+          useBladeCover: false,
+        },
+      ],
+    },
+    { locale: 'it-IT' }
+  );
+
+  const steps = payload.servingSizes[0].steps;
+  // Step 1 (text) + Step 2 (text + machine) + Step 3 (text + machine) = 5 sequential MC steps
+  assert.equal(steps.length, 5);
+  assert.deepEqual(
+    steps.map((s) => s.order),
+    [0, 1, 2, 3, 4]
+  );
+
+  // Every step title must fit comfortably inside MC UI (<=70 chars) and never end with ellipsis
+  for (const s of steps) {
+    assert.ok(s.title.length <= 70, `Title too long (${s.title.length}): ${s.title}`);
+    assert.ok(!s.title.endsWith('…') && !s.title.endsWith('...'), `Truncated title: ${s.title}`);
+  }
+
+  // Full text of Step 1, Step 2, and Step 3 must be completely preserved without a single lost character
+  assert.equal(steps[0].mode, null);
+  assert.equal(steps[0].description, appleCakeStep1);
+
+  assert.equal(steps[1].mode, null);
+  assert.equal(steps[1].description, appleCakeStep2);
+  assert.equal(steps[2].mode?.type, 'customized');
+  assert.equal(steps[2].description, '');
+  assert.equal(steps[2].mode?.deviceSettings[0].time, 180);
+  assert.equal(steps[2].mode?.deviceSettings[0].speed, 4);
+
+  assert.equal(steps[3].mode, null);
+  assert.equal(steps[3].description, appleCakeStep3);
+  assert.equal(steps[4].mode?.type, 'customized');
+  assert.equal(steps[4].description, '');
+  assert.equal(steps[4].mode?.deviceSettings[0].time, 30);
+  assert.equal(steps[4].mode?.deviceSettings[0].speed, 3);
+});
+
+test('buildMonsieurCuisinePayload splits >230-char text instructions cleanly without losing words', () => {
+  const veryLongText =
+    'Aggiungere la farina setacciata insieme al lievito per dolci e un pizzico di sale fino direttamente nel boccale. Mescolare delicatamente con la spatola per incorporare le polveri senza smontare le uova. Versare infine metà delle mele a cubetti, mescolare ancora dal basso verso l’alto e trasferire l’impasto in una tortiera da 24 cm foderata con carta forno.';
+
+  const payload = buildMonsieurCuisinePayload(
+    {
+      ...sampleRecipe,
+      steps: [
+        {
+          id: 'long-1',
+          stepNumber: 1,
+          instruction: veryLongText,
+          program: 'prep',
+          durationSec: 0,
+          temperatureC: null,
+          speed: null,
+          reverse: false,
+          useBladeCover: false,
+        },
+      ],
+    },
+    { locale: 'it-IT' }
+  );
+
+  const steps = payload.servingSizes[0].steps;
+  assert.ok(steps.length >= 2);
+  for (const s of steps) {
+    assert.equal(s.mode, null);
+    assert.ok(s.description.length <= 230);
+    assert.ok(s.title.length <= 70);
+  }
+  const reconstructed = steps.map((s) => s.description).join(' ');
+  assert.equal(reconstructed, veryLongText);
+});

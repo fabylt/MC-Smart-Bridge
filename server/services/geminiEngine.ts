@@ -335,7 +335,11 @@ Devi trasformare la ricetta sorgente in un JSON strutturato ottimizzato per Mons
 
 4. PROPOSTE HUMAN-IN-THE-LOOP ("proposedChanges"):
    - Documenta ogni sostituzione significativa (es. "Sostituito Step 3 manuale con programma 'Cottura lenta' per evitare che lo spezzatino si sfaldi", "Ingredienti principali scalati 1,5x con condimenti limitati a 1,25x", "Aggiunto +2 min al soffritto per volume maggiore", "Consigliato Coprilame").
-   - Per ogni modifica legata a uno step, compila stepIndex (0-based) e i parametri originali (originalProgram, originalDurationSec, originalTemperatureC, originalSpeed, originalReverse, originalUseBladeCover) così l'utente può accettare o rifiutare la modifica con un click.`;
+   - Per ogni modifica legata a uno step, compila stepIndex (0-based) e i parametri originali (originalProgram, originalDurationSec, originalTemperatureC, originalSpeed, originalReverse, originalUseBladeCover) così l'utente può accettare o rifiutare la modifica con un click.
+
+5. CHIAREZZA E COMPLETEZZA DEI PASSAGGI:
+   - Scrivi sempre istruzioni complete e chiare (non troncare mai le frasi).
+   - Quando un passaggio prevede preparazione manuale/aggiunta di molti ingredienti seguita da cottura/lavorazione nel boccale, descrivi chiaramente tutti gli ingredienti e gli accessori (es. farfalla, misurino, coprilame) senza abbreviare.`;
 
 interface RawGeminiRecipe {
   title: string;

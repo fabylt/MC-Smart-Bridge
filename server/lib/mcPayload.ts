@@ -256,12 +256,167 @@ function clampInt(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
+const MC_STEP_TITLE_MAX_LEN = 70;
+const MC_STEP_DESC_MAX_LEN = 230;
+
 function truncateText(text: string, maxLen: number): string {
   const normalized = String(text ?? '')
     .replace(/\s+/g, ' ')
     .trim();
   if (normalized.length <= maxLen) return normalized;
   return `${normalized.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+/**
+ * Builds a clean, readable step heading that fits comfortably inside Monsieur Cuisine's
+ * ~79-char title bar without ever chopping a word in half.
+ */
+export function buildCleanStepTitle(text: string, maxLen = MC_STEP_TITLE_MAX_LEN): string {
+  const normalized = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (normalized.length <= maxLen) return normalized;
+
+  // 1. Prefer the first complete sentence if it fits nicely
+  const sentenceMatch = normalized.match(/^(.+?[.!?])(?:\s|$)/);
+  if (sentenceMatch && sentenceMatch[1].length >= 12 && sentenceMatch[1].length <= maxLen) {
+    return sentenceMatch[1].trim();
+  }
+
+  // 2. Otherwise prefer a natural clause break (comma, semicolon, colon)
+  const slice = normalized.slice(0, maxLen);
+  const clauseIdx = Math.max(
+    slice.lastIndexOf(';'),
+    slice.lastIndexOf(':'),
+    slice.lastIndexOf(',')
+  );
+  if (clauseIdx >= 18) {
+    return slice.slice(0, clauseIdx).trim();
+  }
+
+  // 3. Fall back to the last full word boundary (never chop mid-word)
+  const spaceIdx = slice.lastIndexOf(' ');
+  if (spaceIdx >= 12) {
+    return slice.slice(0, spaceIdx).replace(/[,;:\-–—]+$/, '').trim();
+  }
+
+  return slice.trim();
+}
+
+/**
+ * Splits long step instructions into <=230-char chunks at sentence or word boundaries
+ * so Monsieur Cuisine Smart displays 100% of the recipe text with zero truncation.
+ */
+export function splitIntoDescriptionChunks(
+  text: string,
+  maxLen = MC_STEP_DESC_MAX_LEN
+): string[] {
+  const normalized = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return [];
+  if (normalized.length <= maxLen) return [normalized];
+
+  const sentences = normalized
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const chunks: string[] = [];
+  let current = '';
+
+  const pushWordWrapped = (longSentence: string) => {
+    const words = longSentence.split(' ');
+    let line = '';
+    for (const word of words) {
+      if (!line) {
+        line = word.length > maxLen ? word.slice(0, maxLen) : word;
+      } else if (line.length + 1 + word.length <= maxLen) {
+        line = `${line} ${word}`;
+      } else {
+        chunks.push(line);
+        line = word.length > maxLen ? word.slice(0, maxLen) : word;
+      }
+    }
+    if (line) chunks.push(line);
+  };
+
+  for (const sentence of sentences) {
+    if (!current) {
+      if (sentence.length <= maxLen) {
+        current = sentence;
+      } else {
+        pushWordWrapped(sentence);
+      }
+    } else if (current.length + 1 + sentence.length <= maxLen) {
+      current = `${current} ${sentence}`;
+    } else {
+      chunks.push(current);
+      if (sentence.length <= maxLen) {
+        current = sentence;
+      } else {
+        current = '';
+        pushWordWrapped(sentence);
+      }
+    }
+  }
+  if (current) chunks.push(current);
+
+  return chunks;
+}
+
+function formatMcDurationCompact(sec: number): string {
+  const total = Math.max(0, Math.round(sec));
+  if (total === 0) return '';
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  if (m === 0) return `${s} sec`;
+  if (s === 0) return `${m} min`;
+  return `${m} min ${s} s`;
+}
+
+function buildMachineStepTitle(
+  step: RecipeStep,
+  mode: NonNullable<RawMcSmartMode>,
+  locale: SupportedMcLocale
+): string {
+  const isIt = locale === 'it-IT';
+  const modeNamesIt: Record<string, string> = {
+    customized: 'Cottura personalizzata',
+    roasting: 'Rosolare',
+    slow_cooking: 'Cottura lenta',
+    steaming: 'Cottura a vapore',
+    kneading_solid_dough: 'Impastare',
+    puree: 'Frullare',
+    turbo: 'Turbo',
+  };
+  const modeNamesEn: Record<string, string> = {
+    customized: 'Custom Cooking',
+    roasting: 'Searing',
+    slow_cooking: 'Slow Cooking',
+    steaming: 'Steaming',
+    kneading_solid_dough: 'Kneading',
+    puree: 'Pureeing',
+    turbo: 'Turbo',
+  };
+
+  const modeLabel = (isIt ? modeNamesIt : modeNamesEn)[mode.type] || mode.type;
+  const ds = mode.deviceSettings[0];
+  const parts: string[] = [isIt ? `Avvia ${modeLabel}` : `Start ${modeLabel}`];
+
+  if (ds?.time) parts.push(formatMcDurationCompact(ds.time));
+  if (ds?.temperature && ds.temperature > 0) parts.push(`${ds.temperature}°C`);
+  if (typeof ds?.speed === 'number' && ds.speed > 0) {
+    parts.push(isIt ? `Vel. ${ds.speed}` : `Speed ${ds.speed}`);
+  }
+  if (ds?.clockwise === false) {
+    parts.push(isIt ? 'Antiorario' : 'Reverse');
+  }
+  if (step.useBladeCover) {
+    parts.push(isIt ? 'Coprilame' : 'Blade cover');
+  }
+
+  return buildCleanStepTitle(parts.join(' · '), MC_STEP_TITLE_MAX_LEN);
 }
 
 /**
@@ -547,29 +702,115 @@ export function buildMonsieurCuisinePayload(
     });
   }
 
-  const mappedSteps = recipe.steps
-    .filter((s) => s.instruction.trim().length > 0)
-    .map((step, index) => {
-      const mode = buildRawSmartMode(step);
-      const baseInstruction = step.instruction.trim();
-      const withBlade =
-        step.useBladeCover && !baseInstruction.toLowerCase().includes('coprilame')
-          ? `${baseInstruction} [Coprilame]`
-          : baseInstruction;
+  const mappedSteps: MonsieurCuisineApiPayload['servingSizes'][0]['steps'] = [];
 
-      // Official MC API only allows non-empty `description` for text-only (null), scale, or turbo steps.
-      const allowsDescription =
-        mode === null || mode.type === 'scale' || mode.type === 'turbo';
+  for (const step of recipe.steps) {
+    const baseInstruction = step.instruction.trim();
+    if (!baseInstruction) continue;
 
-      return {
-        title: truncateText(withBlade, 80),
-        description: allowsDescription ? truncateText(withBlade, 240) : '',
+    const mode = buildRawSmartMode(step);
+    const bladeNote =
+      step.useBladeCover && !baseInstruction.toLowerCase().includes('coprilame') && !baseInstruction.toLowerCase().includes('blade cover')
+        ? locale === 'it-IT'
+          ? ' [Usa il Coprilame]'
+          : ' [Use Blade Cover]'
+        : '';
+    const accessorySuffix =
+      step.accessoryNote?.trim() &&
+      !baseInstruction.toLowerCase().includes(step.accessoryNote.trim().toLowerCase())
+        ? ` (${step.accessoryNote.trim()})`
+        : '';
+    const fullText = `${baseInstruction}${bladeNote}${accessorySuffix}`.replace(/\s+/g, ' ').trim();
+
+    // Official MC API only allows non-empty `description` for text-only (null), scale, or turbo steps.
+    const allowsDescription =
+      mode === null || mode.type === 'scale' || mode.type === 'turbo';
+
+    if (allowsDescription) {
+      const chunks = splitIntoDescriptionChunks(fullText, MC_STEP_DESC_MAX_LEN);
+      if (mode === null) {
+        // Pure text step(s): full text in `description`, crisp non-truncated heading in `title`
+        chunks.forEach((chunk, chunkIdx) => {
+          mappedSteps.push({
+            title:
+              chunks.length > 1
+                ? buildCleanStepTitle(
+                    `${buildCleanStepTitle(chunk, MC_STEP_TITLE_MAX_LEN - 8)} (${chunkIdx + 1}/${chunks.length})`,
+                    MC_STEP_TITLE_MAX_LEN
+                  )
+                : buildCleanStepTitle(chunk, MC_STEP_TITLE_MAX_LEN),
+            description: chunk,
+            duration: null,
+            mode: null,
+            videoMedia: null,
+            order: mappedSteps.length,
+          });
+        });
+      } else {
+        // Turbo / scale step supports description; if > 230 chars emit preceding text chunks first
+        const extraChunks = chunks.slice(0, -1);
+        const lastChunk = chunks[chunks.length - 1] || fullText;
+        for (const chunk of extraChunks) {
+          mappedSteps.push({
+            title: buildCleanStepTitle(chunk, MC_STEP_TITLE_MAX_LEN),
+            description: chunk,
+            duration: null,
+            mode: null,
+            videoMedia: null,
+            order: mappedSteps.length,
+          });
+        }
+        mappedSteps.push({
+          title: buildCleanStepTitle(lastChunk, MC_STEP_TITLE_MAX_LEN),
+          description: lastChunk,
+          duration: null,
+          mode,
+          videoMedia: null,
+          order: mappedSteps.length,
+        });
+      }
+    } else if (fullText.length <= MC_STEP_TITLE_MAX_LEN) {
+      // Short machine step fits completely in the title bar with zero truncation
+      mappedSteps.push({
+        title: fullText,
+        description: '',
         duration: null,
         mode,
         videoMedia: null,
-        order: index,
-      };
-    });
+        order: mappedSteps.length,
+      });
+    } else {
+      // Long machine step: MC API forbids `description` on customized/roasting/slow_cooking/etc.
+      // Emit full-text preparation step(s) FIRST so zero text is ever cut off, followed by the
+      // ready-to-start machine execution step with a concise, complete title.
+      const chunks = splitIntoDescriptionChunks(fullText, MC_STEP_DESC_MAX_LEN);
+      chunks.forEach((chunk, chunkIdx) => {
+        mappedSteps.push({
+          title:
+            chunks.length > 1
+              ? buildCleanStepTitle(
+                  `${buildCleanStepTitle(chunk, MC_STEP_TITLE_MAX_LEN - 8)} (${chunkIdx + 1}/${chunks.length})`,
+                  MC_STEP_TITLE_MAX_LEN
+                )
+              : buildCleanStepTitle(chunk, MC_STEP_TITLE_MAX_LEN),
+          description: chunk,
+          duration: null,
+          mode: null,
+          videoMedia: null,
+          order: mappedSteps.length,
+        });
+      });
+
+      mappedSteps.push({
+        title: buildMachineStepTitle(step, mode, locale),
+        description: '',
+        duration: null,
+        mode,
+        videoMedia: null,
+        order: mappedSteps.length,
+      });
+    }
+  }
 
   if (mappedSteps.length === 0) {
     mappedSteps.push({
