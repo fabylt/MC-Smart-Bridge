@@ -360,6 +360,8 @@ app.post('/api/recipes/convert', requireAuth, async (req, res) => {
       }
     }
 
+    const language: 'it' | 'en' = req.body?.language === 'en' ? 'en' : 'it';
+
     const converted = await convertRecipeWithGemini({
       rawText,
       sourceUrl,
@@ -367,6 +369,7 @@ app.post('/api/recipes/convert', requireAuth, async (req, res) => {
       coverImageUrl,
       requestedMultiplier,
       servingsHint,
+      language,
     });
 
     // Post-conversion duplicate check against BOTH SQLite and remote Monsieur Cuisine cloud
@@ -659,7 +662,7 @@ app.post('/api/mc/cookies/import', requireAuth, async (req, res) => {
 });
 
 // ============================================================================
-// Oracle Cloud VM Deployment Files Viewer Endpoint
+// Self-Hosting Deployment Files Viewer Endpoint (Docker & Personal Server)
 // ============================================================================
 
 app.get('/api/deploy/files', requireAuth, (_req, res) => {

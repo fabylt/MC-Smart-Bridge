@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { AppSettingsView, ConvertedRecipe, StoredRecipeRecord } from './shared/types';
 import { api, clearInMemorySession, setUnauthorizedHandler } from './lib/api';
+import { LanguageToggle, useLanguage } from './lib/i18n';
 import { AuthScreen } from './components/AuthScreen';
 import { ConverterView } from './components/ConverterView';
 import { HistoryView } from './components/HistoryView';
@@ -19,14 +20,21 @@ import { DeployView } from './components/DeployView';
 
 type NavSection = 'converter' | 'history' | 'settings' | 'deploy';
 
-const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'converter', label: 'Importa e Converti', icon: Sparkles },
-  { id: 'history', label: 'Storico Ricette', icon: BookMarked },
-  { id: 'settings', label: 'Impostazioni .env', icon: Settings },
-  { id: 'deploy', label: 'Deploy Oracle VM', icon: Server },
-];
-
 export default function App() {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
+
+  const navItems: Array<{
+    id: NavSection;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'converter', label: isEn ? 'Import & Convert' : 'Importa e Converti', icon: Sparkles },
+    { id: 'history', label: isEn ? 'Recipe History' : 'Storico Ricette', icon: BookMarked },
+    { id: 'settings', label: isEn ? 'Settings (.env)' : 'Impostazioni .env', icon: Settings },
+    { id: 'deploy', label: 'Docker & Server', icon: Server },
+  ];
+
   const [authLoading, setAuthLoading] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
@@ -119,7 +127,9 @@ export default function App() {
   if (authLoading) {
     return (
       <div className="min-h-screen bg-[#F8F9FA] flex items-center justify-center">
-        <p className="text-sm text-slate-500">Verifica sessione...</p>
+        <p className="text-sm text-slate-500">
+          {isEn ? 'Checking session...' : 'Verifica sessione...'}
+        </p>
       </div>
     );
   }
@@ -137,7 +147,7 @@ export default function App() {
     );
   }
 
-  const currentNavMeta = NAV_ITEMS.find((item) => item.id === activeNav) ?? NAV_ITEMS[0];
+  const currentNavMeta = navItems.find((item) => item.id === activeNav) ?? navItems[0];
   const mcConnected = Boolean(settings?.mcSession?.authenticated);
 
   return (
@@ -151,8 +161,11 @@ export default function App() {
           </span>
         </div>
 
-        <nav aria-label="Navigazione principale" className="flex-1 p-4 space-y-1">
-          {NAV_ITEMS.map((item) => {
+        <nav
+          aria-label={isEn ? 'Main navigation' : 'Navigazione principale'}
+          className="flex-1 p-4 space-y-1"
+        >
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeNav === item.id;
             return (
@@ -186,12 +199,18 @@ export default function App() {
 
         <div className="p-4 border-t border-slate-200 space-y-3 text-xs text-slate-600">
           <div className="px-2 space-y-1">
-            <div className="text-slate-400">Cloud Monsieur Cuisine</div>
+            <div className="text-slate-400">Monsieur Cuisine Cloud</div>
             <div className="font-medium text-slate-800">
-              {mcConnected ? 'Sessione attiva' : 'Modalità bozza locale'}
+              {mcConnected
+                ? isEn
+                  ? 'Active session'
+                  : 'Sessione attiva'
+                : isEn
+                  ? 'Local draft mode'
+                  : 'Modalità bozza locale'}
             </div>
             <div className="font-mono tabular-nums text-slate-500">
-              Scala default: {settings?.defaultMultiplier ?? 1.5}x
+              {isEn ? 'Default scale:' : 'Scala default:'} {settings?.defaultMultiplier ?? 1.5}x
             </div>
           </div>
           <button
@@ -200,7 +219,7 @@ export default function App() {
             className="w-full h-9 px-3 inline-flex items-center gap-2 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Esci</span>
+            <span>{isEn ? 'Sign out' : 'Esci'}</span>
           </button>
         </div>
       </aside>
@@ -218,14 +237,17 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                aria-label="Chiudi menu"
+                aria-label={isEn ? 'Close menu' : 'Chiudi menu'}
                 className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav aria-label="Menu mobile" className="flex-1 p-4 space-y-1">
-              {NAV_ITEMS.map((item) => {
+            <nav
+              aria-label={isEn ? 'Mobile menu' : 'Menu mobile'}
+              className="flex-1 p-4 space-y-1"
+            >
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeNav === item.id;
                 return (
@@ -246,14 +268,20 @@ export default function App() {
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-slate-200">
+            <div className="p-4 border-t border-slate-200 space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-xs text-slate-500">
+                  {isEn ? 'Language' : 'Lingua'}
+                </span>
+                <LanguageToggle />
+              </div>
               <button
                 type="button"
                 onClick={handleLogout}
                 className="w-full h-11 px-3 inline-flex items-center gap-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
               >
                 <LogOut className="w-4 h-4" />
-                <span>Esci</span>
+                <span>{isEn ? 'Sign out' : 'Esci'}</span>
               </button>
             </div>
           </div>
@@ -262,13 +290,13 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        {/* Top Bar (3-zone contract) */}
+        {/* Top Bar */}
         <header className="h-14 lg:h-16 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              aria-label="Apri menu di navigazione"
+              aria-label={isEn ? 'Open navigation menu' : 'Apri menu di navigazione'}
               className="lg:hidden h-10 w-10 -ml-2 inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
             >
               <Menu className="w-5 h-5" />
@@ -285,12 +313,23 @@ export default function App() {
           </div>
 
           <div className="hidden md:flex items-center gap-2 text-xs text-slate-500 whitespace-nowrap">
-            <span>{recipes.length} ricette in SQLite</span>
+            <span>
+              {recipes.length} {isEn ? 'recipes in SQLite' : 'ricette in SQLite'}
+            </span>
             <span aria-hidden="true">·</span>
-            <span>{mcConnected ? 'Cloud MC connesso' : 'Cloud MC non connesso'}</span>
+            <span>
+              {mcConnected
+                ? isEn
+                  ? 'MC Cloud connected'
+                  : 'Cloud MC connesso'
+                : isEn
+                  ? 'MC Cloud disconnected'
+                  : 'Cloud MC non connesso'}
+            </span>
           </div>
 
-          <div className="shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <LanguageToggle />
             {activeNav !== 'converter' ? (
               <button
                 type="button"
@@ -300,7 +339,7 @@ export default function App() {
                 }}
                 className="h-9 px-3.5 text-xs font-medium text-white bg-[#166534] hover:bg-[#14532D] rounded-lg transition-colors whitespace-nowrap"
               >
-                Nuova ricetta
+                {isEn ? 'New recipe' : 'Nuova ricetta'}
               </button>
             ) : (
               <button
@@ -308,7 +347,7 @@ export default function App() {
                 onClick={() => setActiveNav('settings')}
                 className="h-9 px-3.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap"
               >
-                Configura .env
+                {isEn ? 'Configure .env' : 'Configura .env'}
               </button>
             )}
           </div>
@@ -331,10 +370,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setToast(null)}
-                aria-label="Chiudi notifica"
+                aria-label={isEn ? 'Dismiss notification' : 'Chiudi notifica'}
                 className="text-xs font-medium opacity-70 hover:opacity-100 whitespace-nowrap"
               >
-                Chiudi
+                {isEn ? 'Dismiss' : 'Chiudi'}
               </button>
             </div>
           </div>

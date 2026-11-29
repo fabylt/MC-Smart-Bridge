@@ -29,6 +29,7 @@ import {
   type RecipeStep,
 } from '../shared/types';
 import { api, ApiError } from '../lib/api';
+import { formatCategoryLabel, formatProgramLabel, useLanguage } from '../lib/i18n';
 
 interface RecipeReviewPanelProps {
   initialRecipe: ConvertedRecipe;
@@ -67,6 +68,9 @@ export function RecipeReviewPanel({
   onBack,
   onUploaded,
 }: RecipeReviewPanelProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
+
   const [recipe, setRecipe] = useState<ConvertedRecipe>(initialRecipe);
   const [duplicateCheck, setDuplicateCheck] = useState<DuplicateCheckResult>(initialDuplicateCheck);
   const [forceReimport, setForceReimport] = useState(false);
@@ -104,10 +108,18 @@ export function RecipeReviewPanel({
       const res = await api.rescaleRecipe(recipe, { multiplier: nextMult });
       syncScaledRecipe(
         res.recipe,
-        `Moltiplicatore impostato a ${res.recipe.appliedMultiplier}x (${res.recipe.targetServings} porzioni).`
+        isEn
+          ? `Multiplier set to ${res.recipe.appliedMultiplier}x (${res.recipe.targetServings} servings).`
+          : `Moltiplicatore impostato a ${res.recipe.appliedMultiplier}x (${res.recipe.targetServings} porzioni).`
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Errore nel riproporzionamento.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? 'Error while rescaling recipe.'
+            : 'Errore nel riproporzionamento.'
+      );
     } finally {
       setRescaling(false);
     }
@@ -129,11 +141,23 @@ export function RecipeReviewPanel({
       const res = await api.rescaleRecipe(recipe, { targetServings: rounded });
       syncScaledRecipe(
         res.recipe,
-        `Ricalcolato per ${res.recipe.targetServings} ${res.recipe.targetServings === 1 ? 'persona' : 'persone'} (${res.recipe.appliedMultiplier}x).`
+        isEn
+          ? `Recalculated for ${res.recipe.targetServings} ${
+              res.recipe.targetServings === 1 ? 'person' : 'people'
+            } (${res.recipe.appliedMultiplier}x).`
+          : `Ricalcolato per ${res.recipe.targetServings} ${
+              res.recipe.targetServings === 1 ? 'persona' : 'persone'
+            } (${res.recipe.appliedMultiplier}x).`
       );
     } catch (err) {
       setServingsInput(String(recipe.targetServings));
-      setError(err instanceof Error ? err.message : 'Errore nel ricalcolo porzioni.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? 'Error recalculating servings.'
+            : 'Errore nel ricalcolo porzioni.'
+      );
     } finally {
       setRescaling(false);
     }
@@ -153,14 +177,22 @@ export function RecipeReviewPanel({
         anchorIngredientId: ingredientId,
         anchorAmount: newAmount,
       });
-      const label = ingredientName.trim() || 'ingrediente';
+      const label = ingredientName.trim() || (isEn ? 'ingredient' : 'ingrediente');
       const unitLabel = unit.trim() ? ` ${unit.trim()}` : '';
       syncScaledRecipe(
         res.recipe,
-        `Riproporzionato su ${label} (${newAmount}${unitLabel}) → ${res.recipe.appliedMultiplier}x (${res.recipe.targetServings} porz.).`
+        isEn
+          ? `Rescaled from ${label} (${newAmount}${unitLabel}) → ${res.recipe.appliedMultiplier}x (${res.recipe.targetServings} serv.).`
+          : `Riproporzionato su ${label} (${newAmount}${unitLabel}) → ${res.recipe.appliedMultiplier}x (${res.recipe.targetServings} porz.).`
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Errore nel riproporzionamento da ingrediente.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? 'Error rescaling from ingredient.'
+            : 'Errore nel riproporzionamento da ingrediente.'
+      );
     } finally {
       setRescaling(false);
     }
@@ -295,7 +327,13 @@ export function RecipeReviewPanel({
       setImageBroken(false);
       setRecipe((prev) => ({ ...prev, coverImageUrl: res.coverImageUrl }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Errore nel caricamento immagine.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? 'Error uploading image.'
+            : 'Errore nel caricamento immagine.'
+      );
     } finally {
       setUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -305,12 +343,14 @@ export function RecipeReviewPanel({
   async function handleApproveAndUpload() {
     setError(null);
     if (!recipe.title.trim()) {
-      setError('Il titolo della ricetta è obbligatorio.');
+      setError(isEn ? 'Recipe title is required.' : 'Il titolo della ricetta è obbligatorio.');
       return;
     }
     if (duplicateCheck.hasDuplicate && !forceReimport) {
       setError(
-        'Duplicato rilevato: spunta "Forza re-importazione" se vuoi comunque salvare o sovrascrivere.'
+        isEn
+          ? 'Duplicate detected: check "Force re-import" to save or upload anyway.'
+          : 'Duplicato rilevato: spunta "Forza re-importazione" se vuoi comunque salvare o sovrascrivere.'
       );
       return;
     }
@@ -323,7 +363,13 @@ export function RecipeReviewPanel({
       if (err instanceof ApiError && err.status === 409 && err.data?.duplicateCheck) {
         setDuplicateCheck(err.data.duplicateCheck as DuplicateCheckResult);
       }
-      setError(err instanceof Error ? err.message : 'Errore durante il caricamento.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? 'Error uploading recipe.'
+            : 'Errore durante il caricamento.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -347,14 +393,15 @@ export function RecipeReviewPanel({
             className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 mb-2 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Torna all’importazione</span>
+            <span>{isEn ? 'Back to import' : 'Torna all’importazione'}</span>
           </button>
           <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Revisione e Approvazione Ricetta
+            {isEn ? 'Recipe Review & Approval' : 'Revisione e Approvazione Ricetta'}
           </h2>
           <p className="text-sm text-slate-600 mt-1">
-            Verifica le modifiche AI, regola quantità o programmi e approva l’invio verso
-            monsieur-cuisine.com.
+            {isEn
+              ? 'Review AI adjustments, fine-tune quantities or programs, and approve upload to monsieur-cuisine.com.'
+              : 'Verifica le modifiche AI, regola quantità o programmi e approva l’invio verso monsieur-cuisine.com.'}
           </p>
         </div>
 
@@ -367,7 +414,13 @@ export function RecipeReviewPanel({
           >
             <CloudUpload className="w-4 h-4" />
             <span>
-              {submitting ? 'Invio in corso...' : 'Approva e Carica su Monsieur Cuisine'}
+              {submitting
+                ? isEn
+                  ? 'Uploading...'
+                  : 'Invio in corso...'
+                : isEn
+                  ? 'Approve & Upload to Monsieur Cuisine'
+                  : 'Approva e Carica su Monsieur Cuisine'}
             </span>
           </button>
         </div>
@@ -376,18 +429,19 @@ export function RecipeReviewPanel({
       {/* Duplicate warning panel */}
       {duplicateCheck.hasDuplicate && (
         <section
-          aria-label="Avviso duplicato"
+          aria-label={isEn ? 'Duplicate warning' : 'Avviso duplicato'}
           className="bg-amber-50 border border-amber-300 rounded-xl p-5 space-y-3"
         >
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
               <h3 className="text-base font-semibold text-amber-950">
-                Possibile ricetta duplicata rilevata
+                {isEn ? 'Possible duplicate recipe detected' : 'Possibile ricetta duplicata rilevata'}
               </h3>
               <p className="text-sm text-amber-900 mt-1">
-                Il controllo anti-duplicati (SQLite locale + cloud Monsieur Cuisine, soglia &gt;85%)
-                ha trovato una corrispondenza esistente:
+                {isEn
+                  ? 'The duplicate check (local SQLite + Monsieur Cuisine cloud, >85% similarity) found an existing match:'
+                  : 'Il controllo anti-duplicati (SQLite locale + cloud Monsieur Cuisine, soglia >85%) ha trovato una corrispondenza esistente:'}
               </p>
               <ul className="mt-3 space-y-2 text-sm">
                 {duplicateCheck.matches.map((m, idx) => (
@@ -399,10 +453,16 @@ export function RecipeReviewPanel({
                       <span className="font-medium text-slate-900">{m.title}</span>
                       <span className="text-xs text-slate-600 ml-2">
                         {m.source === 'local_url'
-                          ? 'Stesso URL in SQLite'
+                          ? isEn
+                            ? 'Same URL in SQLite'
+                            : 'Stesso URL in SQLite'
                           : m.source === 'remote_mc'
-                            ? `Cloud Monsieur Cuisine · ${Math.round(m.similarity * 100)}% simile`
-                            : `Archivio locale · ${Math.round(m.similarity * 100)}% simile`}
+                            ? isEn
+                              ? `Monsieur Cuisine Cloud · ${Math.round(m.similarity * 100)}% similar`
+                              : `Cloud Monsieur Cuisine · ${Math.round(m.similarity * 100)}% simile`
+                            : isEn
+                              ? `Local archive · ${Math.round(m.similarity * 100)}% similar`
+                              : `Archivio locale · ${Math.round(m.similarity * 100)}% simile`}
                       </span>
                     </div>
                     {m.remoteUrl && (
@@ -412,7 +472,7 @@ export function RecipeReviewPanel({
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-xs font-medium text-[#166534] hover:underline whitespace-nowrap"
                       >
-                        <span>Apri su MC</span>
+                        <span>{isEn ? 'Open on MC' : 'Apri su MC'}</span>
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                     )}
@@ -426,7 +486,11 @@ export function RecipeReviewPanel({
                   onChange={(e) => setForceReimport(e.target.checked)}
                   className="w-4 h-4 rounded border-amber-400 text-[#166534] focus:ring-[#166534]"
                 />
-                <span>Forza re-importazione (ignora il blocco duplicati per questa ricetta)</span>
+                <span>
+                  {isEn
+                    ? 'Force re-import (bypass duplicate block for this recipe)'
+                    : 'Forza re-importazione (ignora il blocco duplicati per questa ricetta)'}
+                </span>
               </label>
             </div>
           </div>
@@ -452,7 +516,7 @@ export function RecipeReviewPanel({
                 htmlFor="recipe-title"
                 className="block text-xs font-medium text-slate-600 mb-1.5"
               >
-                Titolo ricetta
+                {isEn ? 'Recipe title' : 'Titolo ricetta'}
               </label>
               <input
                 id="recipe-title"
@@ -468,7 +532,7 @@ export function RecipeReviewPanel({
                 htmlFor="recipe-desc"
                 className="block text-xs font-medium text-slate-600 mb-1.5"
               >
-                Descrizione
+                {isEn ? 'Description' : 'Descrizione'}
               </label>
               <textarea
                 id="recipe-desc"
@@ -484,7 +548,7 @@ export function RecipeReviewPanel({
                 htmlFor="recipe-category"
                 className="block text-xs font-medium text-slate-600 mb-1.5"
               >
-                Categoria Monsieur Cuisine
+                {isEn ? 'Monsieur Cuisine category' : 'Categoria Monsieur Cuisine'}
               </label>
               <select
                 id="recipe-category"
@@ -496,7 +560,7 @@ export function RecipeReviewPanel({
               >
                 {MC_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
-                    {cat}
+                    {formatCategoryLabel(cat, lang)}
                   </option>
                 ))}
               </select>
@@ -507,7 +571,7 @@ export function RecipeReviewPanel({
                 htmlFor="recipe-difficulty"
                 className="block text-xs font-medium text-slate-600 mb-1.5"
               >
-                Difficoltà
+                {isEn ? 'Difficulty' : 'Difficoltà'}
               </label>
               <select
                 id="recipe-difficulty"
@@ -520,9 +584,9 @@ export function RecipeReviewPanel({
                 }
                 className="w-full h-10 px-3 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#166534]"
               >
-                <option value="easy">Facile</option>
-                <option value="medium">Media</option>
-                <option value="hard">Difficile</option>
+                <option value="easy">{isEn ? 'Easy' : 'Facile'}</option>
+                <option value="medium">{isEn ? 'Medium' : 'Media'}</option>
+                <option value="hard">{isEn ? 'Hard' : 'Difficile'}</option>
               </select>
             </div>
 
@@ -532,14 +596,14 @@ export function RecipeReviewPanel({
                   htmlFor="recipe-servings"
                   className="block text-xs font-medium text-slate-600 mb-1.5"
                 >
-                  Porzioni target (ricalcola)
+                  {isEn ? 'Target servings (rescales)' : 'Porzioni target (ricalcola)'}
                 </label>
                 <div className="flex items-center">
                   <button
                     type="button"
                     disabled={rescaling || recipe.targetServings <= 1}
                     onClick={() => handleRescaleByServings(recipe.targetServings - 1)}
-                    aria-label="Riduci porzioni target"
+                    aria-label={isEn ? 'Decrease target servings' : 'Riduci porzioni target'}
                     className="h-10 w-9 shrink-0 inline-flex items-center justify-center text-slate-700 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 border border-r-0 border-slate-300 rounded-l-lg transition-colors"
                   >
                     <Minus className="w-3.5 h-3.5" />
@@ -564,7 +628,7 @@ export function RecipeReviewPanel({
                     type="button"
                     disabled={rescaling || recipe.targetServings >= 24}
                     onClick={() => handleRescaleByServings(recipe.targetServings + 1)}
-                    aria-label="Aumenta porzioni target"
+                    aria-label={isEn ? 'Increase target servings' : 'Aumenta porzioni target'}
                     className="h-10 w-9 shrink-0 inline-flex items-center justify-center text-slate-700 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 border border-l-0 border-slate-300 rounded-r-lg transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -576,7 +640,7 @@ export function RecipeReviewPanel({
                   htmlFor="recipe-prep"
                   className="block text-xs font-medium text-slate-600 mb-1.5"
                 >
-                  Prep (min)
+                  {isEn ? 'Prep (min)' : 'Prep (min)'}
                 </label>
                 <input
                   id="recipe-prep"
@@ -599,7 +663,7 @@ export function RecipeReviewPanel({
                   htmlFor="recipe-cook"
                   className="block text-xs font-medium text-slate-600 mb-1.5"
                 >
-                  Cottura (min)
+                  {isEn ? 'Cook (min)' : 'Cottura (min)'}
                 </label>
                 <input
                   id="recipe-cook"
@@ -624,9 +688,13 @@ export function RecipeReviewPanel({
           <div className="pt-4 border-t border-slate-200">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-semibold text-slate-900">
-                Valori Nutrizionali per porzione (campi Monsieur Cuisine)
+                {isEn
+                  ? 'Nutrition per serving (Monsieur Cuisine fields)'
+                  : 'Valori Nutrizionali per porzione (campi Monsieur Cuisine)'}
               </h3>
-              <span className="text-xs text-slate-500">Modificabili manualmente</span>
+              <span className="text-xs text-slate-500">
+                {isEn ? 'Editable' : 'Modificabili manualmente'}
+              </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
@@ -649,7 +717,7 @@ export function RecipeReviewPanel({
               </div>
               <div>
                 <label htmlFor="nut-proteine" className="block text-xs text-slate-600 mb-1">
-                  Proteine (g)
+                  {isEn ? 'Protein (g)' : 'Proteine (g)'}
                 </label>
                 <input
                   id="nut-proteine"
@@ -671,7 +739,7 @@ export function RecipeReviewPanel({
               </div>
               <div>
                 <label htmlFor="nut-carboidrati" className="block text-xs text-slate-600 mb-1">
-                  Carboidrati (g)
+                  {isEn ? 'Carbs (g)' : 'Carboidrati (g)'}
                 </label>
                 <input
                   id="nut-carboidrati"
@@ -693,7 +761,7 @@ export function RecipeReviewPanel({
               </div>
               <div>
                 <label htmlFor="nut-grassi" className="block text-xs text-slate-600 mb-1">
-                  Grassi (g)
+                  {isEn ? 'Fat (g)' : 'Grassi (g)'}
                 </label>
                 <input
                   id="nut-grassi"
@@ -721,7 +789,9 @@ export function RecipeReviewPanel({
         <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-5">
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold text-slate-900">Foto di copertina</h3>
+              <h3 className="text-sm font-semibold text-slate-900">
+                {isEn ? 'Cover photo' : 'Foto di copertina'}
+              </h3>
               <span className="text-xs text-slate-500">1200×800 JPEG</span>
             </div>
 
@@ -737,7 +807,9 @@ export function RecipeReviewPanel({
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 p-4 text-center">
                   <UtensilsCrossed className="w-8 h-8 mb-2 stroke-[1.5]" />
-                  <p className="text-xs text-slate-500">Nessuna foto estratta</p>
+                  <p className="text-xs text-slate-500">
+                    {isEn ? 'No cover photo extracted' : 'Nessuna foto estratta'}
+                  </p>
                 </div>
               )}
             </div>
@@ -756,7 +828,15 @@ export function RecipeReviewPanel({
               className="mt-3 w-full h-10 px-3 inline-flex items-center justify-center gap-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap"
             >
               <ImagePlus className="w-4 h-4" />
-              <span>{uploadingPhoto ? 'Ridimensionamento...' : 'Carica foto personalizzata (max 10 MB)'}</span>
+              <span>
+                {uploadingPhoto
+                  ? isEn
+                    ? 'Resizing...'
+                    : 'Ridimensionamento...'
+                  : isEn
+                    ? 'Upload custom photo (max 10 MB)'
+                    : 'Carica foto personalizzata (max 10 MB)'}
+              </span>
             </button>
           </div>
 
@@ -764,7 +844,7 @@ export function RecipeReviewPanel({
           <div className="pt-4 border-t border-slate-200 space-y-2.5">
             <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900 whitespace-nowrap">
-                Capienza boccale (3,0 L)
+                {isEn ? 'Bowl capacity (3.0 L)' : 'Capienza boccale (3,0 L)'}
               </span>
               <span className="font-mono tabular-nums text-slate-700 whitespace-nowrap">
                 {recipe.bowlCapacity.estimatedVolumeMl} / {recipe.bowlCapacity.maxVolumeMl} ml (
@@ -778,13 +858,20 @@ export function RecipeReviewPanel({
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 font-mono tabular-nums">
-              <span>Riso/Pasta: {recipe.bowlCapacity.dryRiceOrPastaGrams} g</span>
-              <span>Massa: {recipe.bowlCapacity.vegAndLiquidGrams} g</span>
+              <span>
+                {isEn ? 'Rice/Pasta:' : 'Riso/Pasta:'} {recipe.bowlCapacity.dryRiceOrPastaGrams} g
+              </span>
+              <span>
+                {isEn ? 'Mass:' : 'Massa:'} {recipe.bowlCapacity.vegAndLiquidGrams} g
+              </span>
             </div>
             {recipe.bowlCapacity.warnings.length > 0 && (
               <ul className="space-y-1.5 pt-1">
                 {recipe.bowlCapacity.warnings.map((w, i) => (
-                  <li key={i} className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-2 leading-relaxed">
+                  <li
+                    key={i}
+                    className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-2 leading-relaxed"
+                  >
                     {w}
                   </li>
                 ))}
@@ -799,12 +886,14 @@ export function RecipeReviewPanel({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              Riproporzionamento Intelligente (Originale: {recipe.originalServings} porz. → Target:{' '}
-              {recipe.targetServings} porz.)
+              {isEn
+                ? `Smart Scaling (Original: ${recipe.originalServings} serv. → Target: ${recipe.targetServings} serv.)`
+                : `Riproporzionamento Intelligente (Originale: ${recipe.originalServings} porz. → Target: ${recipe.targetServings} porz.)`}
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
-              Cambia persone, moltiplicatore o la quantità di un singolo ingrediente: sale, spezie,
-              aglio, zucchero e olio restano limitati a max 1,2x–1,3x.
+              {isEn
+                ? 'Change people count, multiplier, or any single ingredient quantity: salt, spices, garlic, sugar, and sauté oil stay capped at 1.2x–1.3x.'
+                : 'Cambia persone, moltiplicatore o la quantità di un singolo ingrediente: sale, spezie, aglio, zucchero e olio restano limitati a max 1,2x–1,3x.'}
             </p>
           </div>
 
@@ -815,14 +904,14 @@ export function RecipeReviewPanel({
                 htmlFor="bar-servings"
                 className="text-xs font-medium text-slate-600 whitespace-nowrap"
               >
-                Persone
+                {isEn ? 'People' : 'Persone'}
               </label>
               <div className="inline-flex items-center">
                 <button
                   type="button"
                   disabled={rescaling || recipe.targetServings <= 1}
                   onClick={() => handleRescaleByServings(recipe.targetServings - 1)}
-                  aria-label="Riduci persone"
+                  aria-label={isEn ? 'Decrease people' : 'Riduci persone'}
                   className="h-9 w-8 inline-flex items-center justify-center text-slate-700 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 border border-r-0 border-slate-300 rounded-l-lg transition-colors"
                 >
                   <Minus className="w-3.5 h-3.5" />
@@ -847,7 +936,7 @@ export function RecipeReviewPanel({
                   type="button"
                   disabled={rescaling || recipe.targetServings >= 24}
                   onClick={() => handleRescaleByServings(recipe.targetServings + 1)}
-                  aria-label="Aumenta persone"
+                  aria-label={isEn ? 'Increase people' : 'Aumenta persone'}
                   className="h-9 w-8 inline-flex items-center justify-center text-slate-700 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 border border-l-0 border-slate-300 rounded-r-lg transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -875,7 +964,7 @@ export function RecipeReviewPanel({
 
             <div className="flex items-center gap-1.5">
               <label htmlFor="custom-mult" className="sr-only">
-                Moltiplicatore personalizzato
+                {isEn ? 'Custom multiplier' : 'Moltiplicatore personalizzato'}
               </label>
               <input
                 id="custom-mult"
@@ -899,7 +988,7 @@ export function RecipeReviewPanel({
                 className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${rescaling ? 'animate-spin' : ''}`} />
-                <span>Ricalcola</span>
+                <span>{isEn ? 'Recalculate' : 'Ricalcola'}</span>
               </button>
             </div>
           </div>
@@ -917,16 +1006,22 @@ export function RecipeReviewPanel({
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
             <h3 className="text-base font-semibold text-slate-900">
-              Modifiche proposte dall’AI ({acceptedCount}/{recipe.proposedChanges.length} attive)
+              {isEn
+                ? `AI Proposed Optimizations (${acceptedCount}/${recipe.proposedChanges.length} active)`
+                : `Modifiche proposte dall’AI (${acceptedCount}/${recipe.proposedChanges.length} attive)`}
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
-              Accetta o rifiuta ogni singola ottimizzazione meccanica o di scala prima dell’invio.
+              {isEn
+                ? 'Accept or reject each mechanical or scaling adjustment before uploading.'
+                : 'Accetta o rifiuta ogni singola ottimizzazione meccanica o di scala prima dell’invio.'}
             </p>
           </div>
         </div>
 
         {recipe.proposedChanges.length === 0 ? (
-          <p className="text-sm text-slate-500">Nessuna modifica strutturale proposta.</p>
+          <p className="text-sm text-slate-500">
+            {isEn ? 'No structural adjustments proposed.' : 'Nessuna modifica strutturale proposta.'}
+          </p>
         ) : (
           <div className="divide-y divide-slate-200 border-t border-slate-200">
             {recipe.proposedChanges.map((change) => (
@@ -949,19 +1044,26 @@ export function RecipeReviewPanel({
                         change.accepted ? 'text-[#166534] font-medium' : 'text-slate-500'
                       }
                     >
-                      {change.accepted ? 'Applicata' : 'Rifiutata'}
+                      {change.accepted
+                        ? isEn
+                          ? 'Applied'
+                          : 'Applicata'
+                        : isEn
+                          ? 'Rejected'
+                          : 'Rifiutata'}
                     </span>
                   </div>
                   <p className="text-sm text-slate-600 leading-relaxed">{change.reason}</p>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs pt-1">
                     <span className="text-slate-500">
-                      Originale: <span className="font-mono text-slate-700">{change.originalSummary}</span>
+                      {isEn ? 'Original:' : 'Originale:'}{' '}
+                      <span className="font-mono text-slate-700">{change.originalSummary}</span>
                     </span>
                     <span className="text-slate-400" aria-hidden="true">
                       →
                     </span>
                     <span className="text-slate-700">
-                      Proposta:{' '}
+                      {isEn ? 'Proposed:' : 'Proposta:'}{' '}
                       <span className="font-mono font-medium text-[#166534]">
                         {change.proposedSummary}
                       </span>
@@ -976,8 +1078,8 @@ export function RecipeReviewPanel({
                     aria-pressed={change.accepted}
                     aria-label={
                       change.accepted
-                        ? `Rifiuta modifica: ${change.title}`
-                        : `Accetta modifica: ${change.title}`
+                        ? `${isEn ? 'Reject change:' : 'Rifiuta modifica:'} ${change.title}`
+                        : `${isEn ? 'Accept change:' : 'Accetta modifica:'} ${change.title}`
                     }
                     className={`h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
                       change.accepted
@@ -988,12 +1090,12 @@ export function RecipeReviewPanel({
                     {change.accepted ? (
                       <>
                         <Check className="w-3.5 h-3.5" />
-                        <span>Accettata</span>
+                        <span>{isEn ? 'Accepted' : 'Accettata'}</span>
                       </>
                     ) : (
                       <>
                         <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Rifiutata (Ripristina)</span>
+                        <span>{isEn ? 'Rejected (Restore)' : 'Rifiutata (Ripristina)'}</span>
                       </>
                     )}
                   </button>
@@ -1009,11 +1111,14 @@ export function RecipeReviewPanel({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold text-slate-900">
-              Ingredienti ({recipe.ingredients.length})
+              {isEn
+                ? `Ingredients (${recipe.ingredients.length})`
+                : `Ingredienti (${recipe.ingredients.length})`}
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
-              Modifica una quantità e premi Invio (o clicca l’icona catena) per riproporzionare
-              automaticamente l’intera ricetta su quel componente.
+              {isEn
+                ? 'Edit any amount and press Enter (or click the link icon) to proportionally rescale the entire recipe around that ingredient.'
+                : 'Modifica una quantità e premi Invio (o clicca l’icona catena) per riproporzionare automaticamente l’intera ricetta su quel componente.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -1024,7 +1129,9 @@ export function RecipeReviewPanel({
                 onChange={(e) => setAutoScaleFromIngredient(e.target.checked)}
                 className="w-4 h-4 rounded border-slate-300 text-[#166534] focus:ring-[#166534]"
               />
-              <span>Ricalcola tutto al cambio quantità</span>
+              <span>
+                {isEn ? 'Auto-rescale on quantity change' : 'Ricalcola tutto al cambio quantità'}
+              </span>
             </label>
             <button
               type="button"
@@ -1032,7 +1139,7 @@ export function RecipeReviewPanel({
               className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Aggiungi ingrediente</span>
+              <span>{isEn ? 'Add ingredient' : 'Aggiungi ingrediente'}</span>
             </button>
           </div>
         </div>
@@ -1041,14 +1148,14 @@ export function RecipeReviewPanel({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 text-xs font-medium text-slate-500">
-                <th className="py-2.5 pr-3">Ingrediente</th>
-                <th className="py-2.5 px-2 w-24 text-right">Orig.</th>
-                <th className="py-2.5 px-2 w-28 text-right">Scalato</th>
-                <th className="py-2.5 px-2 w-24">Unità</th>
-                <th className="py-2.5 px-2 w-32">Tipo</th>
-                <th className="py-2.5 px-2 w-24 text-center">Bilancia</th>
+                <th className="py-2.5 pr-3">{isEn ? 'Ingredient' : 'Ingrediente'}</th>
+                <th className="py-2.5 px-2 w-24 text-right">{isEn ? 'Orig.' : 'Orig.'}</th>
+                <th className="py-2.5 px-2 w-28 text-right">{isEn ? 'Scaled' : 'Scalato'}</th>
+                <th className="py-2.5 px-2 w-24">{isEn ? 'Unit' : 'Unità'}</th>
+                <th className="py-2.5 px-2 w-32">{isEn ? 'Type' : 'Tipo'}</th>
+                <th className="py-2.5 px-2 w-24 text-center">{isEn ? 'Scale' : 'Bilancia'}</th>
                 <th className="py-2.5 pl-2 w-20 text-right">
-                  <span className="sr-only">Azioni</span>
+                  <span className="sr-only">{isEn ? 'Actions' : 'Azioni'}</span>
                 </th>
               </tr>
             </thead>
@@ -1071,7 +1178,7 @@ export function RecipeReviewPanel({
                     <td className="py-2 pr-3 min-w-[200px]">
                       <input
                         type="text"
-                        aria-label={`Nome ingrediente ${ing.name}`}
+                        aria-label={`${isEn ? 'Ingredient name' : 'Nome ingrediente'} ${ing.name}`}
                         value={ing.name}
                         onChange={(e) => updateIngredient(ing.id, { name: e.target.value })}
                         className="w-full h-9 px-2.5 text-sm text-slate-900 bg-transparent border border-transparent hover:border-slate-200 focus:bg-white focus:border-[#166534] rounded-md"
@@ -1086,7 +1193,7 @@ export function RecipeReviewPanel({
                         step="any"
                         min={0}
                         disabled={rescaling}
-                        aria-label={`Quantità scalata per ${ing.name}`}
+                        aria-label={`${isEn ? 'Scaled amount for' : 'Quantità scalata per'} ${ing.name}`}
                         value={displayVal}
                         onChange={(e) =>
                           setIngredientDrafts((prev) => ({ ...prev, [ing.id]: e.target.value }))
@@ -1110,7 +1217,7 @@ export function RecipeReviewPanel({
                     <td className="py-2 px-2">
                       <input
                         type="text"
-                        aria-label={`Unità per ${ing.name}`}
+                        aria-label={`${isEn ? 'Unit for' : 'Unità per'} ${ing.name}`}
                         value={ing.unit}
                         onChange={(e) => updateIngredient(ing.id, { unit: e.target.value })}
                         className="w-full h-9 px-2 text-sm text-slate-700 border border-slate-200 rounded-md focus:border-[#166534]"
@@ -1123,7 +1230,9 @@ export function RecipeReviewPanel({
                         className="text-xs text-slate-600 hover:text-slate-900 underline decoration-dotted underline-offset-4 whitespace-nowrap"
                       >
                         {ing.isSeasoning
-                          ? 'Condimento (≤1,3x)'
+                          ? isEn
+                            ? 'Seasoning (≤1.3x)'
+                            : 'Condimento (≤1,3x)'
                           : `Base (${recipe.appliedMultiplier}x)`}
                       </button>
                     </td>
@@ -1131,7 +1240,7 @@ export function RecipeReviewPanel({
                       <button
                         type="button"
                         onClick={() => updateIngredient(ing.id, { weighInBowl: !ing.weighInBowl })}
-                        aria-label={`Bilancia integrata per ${ing.name}`}
+                        aria-label={`${isEn ? 'Built-in scale for' : 'Bilancia integrata per'} ${ing.name}`}
                         aria-pressed={ing.weighInBowl}
                         className={`h-8 w-8 inline-flex items-center justify-center rounded-md border transition-colors ${
                           ing.weighInBowl
@@ -1158,8 +1267,16 @@ export function RecipeReviewPanel({
                               );
                             }
                           }}
-                          title="Proporziona tutta la ricetta in base a questo ingrediente"
-                          aria-label={`Proporziona tutta la ricetta su ${ing.name}`}
+                          title={
+                            isEn
+                              ? 'Rescale entire recipe proportionally from this ingredient'
+                              : 'Proporziona tutta la ricetta in base a questo ingrediente'
+                          }
+                          aria-label={`${
+                            isEn
+                              ? 'Rescale entire recipe from'
+                              : 'Proporziona tutta la ricetta su'
+                          } ${ing.name}`}
                           className="h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-[#166534] hover:bg-emerald-50 disabled:opacity-30 transition-colors"
                         >
                           <Link2 className="w-4 h-4" />
@@ -1167,7 +1284,7 @@ export function RecipeReviewPanel({
                         <button
                           type="button"
                           onClick={() => removeIngredient(ing.id)}
-                          aria-label={`Rimuovi ${ing.name}`}
+                          aria-label={`${isEn ? 'Remove' : 'Rimuovi'} ${ing.name}`}
                           className="h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -1187,10 +1304,14 @@ export function RecipeReviewPanel({
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold text-slate-900">
-              Passaggi Monsieur Cuisine Smart ({recipe.steps.length})
+              {isEn
+                ? `Monsieur Cuisine Smart Steps (${recipe.steps.length})`
+                : `Passaggi Monsieur Cuisine Smart (${recipe.steps.length})`}
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
-              Modifica programma automatico, durata, temperatura, senso Antiorario o nota Coprilame.
+              {isEn
+                ? 'Edit automatic program, duration, temperature, Reverse rotation, or Blade Cover note.'
+                : 'Modifica programma automatico, durata, temperatura, senso Antiorario o nota Coprilame.'}
             </p>
           </div>
           <button
@@ -1199,7 +1320,7 @@ export function RecipeReviewPanel({
             className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Aggiungi passaggio</span>
+            <span>{isEn ? 'Add step' : 'Aggiungi passaggio'}</span>
           </button>
         </div>
 
@@ -1215,29 +1336,30 @@ export function RecipeReviewPanel({
                     /
                   </span>
                   <span className="text-xs text-slate-600 font-mono tabular-nums">
-                    {MC_PROGRAMS[step.program]?.label || step.program} ·{' '}
-                    {formatDuration(step.durationSec)}
+                    {formatProgramLabel(step.program, lang)} · {formatDuration(step.durationSec)}
                     {step.temperatureC ? ` · ${step.temperatureC}°C` : ''}
-                    {step.program === 'manual' && step.speed ? ` · Vel. ${step.speed}` : ''}
-                    {step.reverse ? ' · Antiorario' : ''}
-                    {step.useBladeCover ? ' · Coprilame' : ''}
+                    {step.program === 'manual' && step.speed
+                      ? ` · ${isEn ? 'Spd.' : 'Vel.'} ${step.speed}`
+                      : ''}
+                    {step.reverse ? (isEn ? ' · Reverse' : ' · Antiorario') : ''}
+                    {step.useBladeCover ? (isEn ? ' · Blade Cover' : ' · Coprilame') : ''}
                   </span>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => removeStep(step.id)}
-                  aria-label={`Rimuovi Step ${index + 1}`}
+                  aria-label={`${isEn ? 'Remove Step' : 'Rimuovi Step'} ${index + 1}`}
                   className="h-8 px-2 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Elimina</span>
+                  <span>{isEn ? 'Delete' : 'Elimina'}</span>
                 </button>
               </div>
 
               <textarea
                 rows={2}
-                aria-label={`Istruzioni Step ${index + 1}`}
+                aria-label={`${isEn ? 'Instructions Step' : 'Istruzioni Step'} ${index + 1}`}
                 value={step.instruction}
                 onChange={(e) => updateStep(step.id, { instruction: e.target.value })}
                 className="w-full p-3 text-sm text-slate-800 border border-slate-300 rounded-lg focus:outline-none focus:border-[#166534]"
@@ -1245,7 +1367,9 @@ export function RecipeReviewPanel({
 
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 items-end">
                 <div className="col-span-2">
-                  <label className="block text-xs text-slate-500 mb-1">Programma MC Smart</label>
+                  <label className="block text-xs text-slate-500 mb-1">
+                    {isEn ? 'MC Smart Program' : 'Programma MC Smart'}
+                  </label>
                   <select
                     value={step.program}
                     onChange={(e) => {
@@ -1261,14 +1385,16 @@ export function RecipeReviewPanel({
                   >
                     {Object.values(MC_PROGRAMS).map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.label}
+                        {formatProgramLabel(p.id, lang)}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs text-slate-500 mb-1">Durata (sec)</label>
+                  <label className="block text-xs text-slate-500 mb-1">
+                    {isEn ? 'Duration (sec)' : 'Durata (sec)'}
+                  </label>
                   <input
                     type="number"
                     min={0}
@@ -1299,7 +1425,9 @@ export function RecipeReviewPanel({
                 </div>
 
                 <div>
-                  <label className="block text-xs text-slate-500 mb-1">Velocità (1-10)</label>
+                  <label className="block text-xs text-slate-500 mb-1">
+                    {isEn ? 'Speed (1-10)' : 'Velocità (1-10)'}
+                  </label>
                   <input
                     type="number"
                     min={1}
@@ -1324,7 +1452,7 @@ export function RecipeReviewPanel({
                       onChange={(e) => updateStep(step.id, { reverse: e.target.checked })}
                       className="rounded border-slate-300 text-[#166534] focus:ring-[#166534]"
                     />
-                    <span>Antiorario</span>
+                    <span>{isEn ? 'Reverse' : 'Antiorario'}</span>
                   </label>
                   <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                     <input
@@ -1333,7 +1461,7 @@ export function RecipeReviewPanel({
                       onChange={(e) => updateStep(step.id, { useBladeCover: e.target.checked })}
                       className="rounded border-slate-300 text-[#166534] focus:ring-[#166534]"
                     />
-                    <span>Coprilame</span>
+                    <span>{isEn ? 'Blade cover' : 'Coprilame'}</span>
                   </label>
                 </div>
               </div>
@@ -1352,10 +1480,14 @@ export function RecipeReviewPanel({
         >
           <div>
             <span className="text-sm font-semibold text-slate-900">
-              Anteprima Payload API Monsieur Cuisine Smart (JSON)
+              {isEn
+                ? 'Monsieur Cuisine Smart API Payload Preview (JSON)'
+                : 'Anteprima Payload API Monsieur Cuisine Smart (JSON)'}
             </span>
             <p className="text-xs text-slate-500 mt-0.5">
-              Ispeziona i dati strutturati che verranno trasmessi all’account cloud.
+              {isEn
+                ? 'Inspect the structured recipe data that will be sent to your cloud account.'
+                : 'Ispeziona i dati strutturati che verranno trasmessi all’account cloud.'}
             </p>
           </div>
           {showJsonPreview ? (
@@ -1378,7 +1510,7 @@ export function RecipeReviewPanel({
           onClick={onBack}
           className="h-11 px-4 text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors"
         >
-          Annulla e torna indietro
+          {isEn ? 'Cancel & go back' : 'Annulla e torna indietro'}
         </button>
 
         <button
@@ -1389,7 +1521,13 @@ export function RecipeReviewPanel({
         >
           <CloudUpload className="w-4 h-4" />
           <span>
-            {submitting ? 'Invio in corso...' : 'Approva e Carica su Monsieur Cuisine'}
+            {submitting
+              ? isEn
+                ? 'Uploading...'
+                : 'Invio in corso...'
+              : isEn
+                ? 'Approve & Upload to Monsieur Cuisine'
+                : 'Approva e Carica su Monsieur Cuisine'}
           </span>
         </button>
       </div>

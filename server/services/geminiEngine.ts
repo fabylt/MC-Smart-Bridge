@@ -397,10 +397,17 @@ export async function convertRecipeWithGemini(params: {
   coverImageUrl: string | null;
   requestedMultiplier: number;
   servingsHint?: number | null;
+  language?: 'it' | 'en';
 }): Promise<ConvertedRecipe> {
   const ai = createGeminiClient();
+  const outputLang = params.language === 'en' ? 'en' : 'it';
+  const languageDirective =
+    outputLang === 'en'
+      ? 'Output language: ENGLISH. Write title, description, ingredient names, step instructions, notes, and proposedChanges titles/reasons/summaries in clear, natural English. Keep the "category" field strictly matching one of the official enum strings.'
+      : 'Lingua di output: ITALIANO. Scrivi titolo, descrizione, nomi ingredienti, istruzioni dei passaggi, note e proposedChanges in italiano naturale.';
 
   const userPrompt = [
+    languageDirective,
     `Moltiplicatore target richiesto dall'utente: ${params.requestedMultiplier}x (se la ricetta è già >= 6 porzioni, rispetta comunque il moltiplicatore richiesto ${params.requestedMultiplier}x).`,
     params.servingsHint ? `Indicazione porzioni rilevate dalla sorgente: ${params.servingsHint}.` : '',
     params.sourceUrl ? `URL sorgente: ${params.sourceUrl}` : 'Sorgente: Testo libero incollato dall’utente.',

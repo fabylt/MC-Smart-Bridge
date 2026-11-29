@@ -1,27 +1,28 @@
 # /etc/systemd/system/mc-bridge.service
-# Servizio systemd per Oracle Cloud VM (Ubuntu / Oracle Linux — ARM64 Ampere A1 o x86_64)
+# systemd unit for a personal Linux server (Debian / Ubuntu — x86_64 or ARM64)
 #
-# Installazione:
-#   sudo cp deploy/mc-bridge.service /etc/systemd/system/mc-bridge.service
-#   sudo systemctl daemon-reload
-#   sudo systemctl enable --now mc-bridge
-#   sudo journalctl -u mc-bridge -f
+# Quick setup:
+#   1. Replace User/Group ("mcbridge") with your Linux user
+#   2. sudo cp deploy/mc-bridge.service /etc/systemd/system/mc-bridge.service
+#   3. sudo systemctl daemon-reload
+#   4. sudo systemctl enable --now mc-bridge
+#   5. sudo journalctl -u mc-bridge -f
 
 [Unit]
-Description=MC Smart Bridge — Convertitore Ricette Monsieur Cuisine Smart
+Description=MC Smart Bridge — Monsieur Cuisine Smart Recipe Converter
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=ubuntu
-Group=ubuntu
+User=mcbridge
+Group=mcbridge
 WorkingDirectory=/opt/mc-smart-bridge
 Environment=NODE_ENV=production
 Environment=PORT=8000
 EnvironmentFile=-/opt/mc-smart-bridge/.env
 
-# Avvio server Express + frontend compilato (npm run build eseguito in fase di deploy)
+# Starts Express server + compiled React SPA (run `npm run build` first)
 ExecStart=/usr/bin/npx tsx /opt/mc-smart-bridge/server.ts
 
 Restart=always
@@ -30,7 +31,7 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=mc-bridge
 
-# Hardening leggero compatibile con scrittura in ./data e ./.env
+# Lightweight hardening compatible with writes to ./data and ./.env
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

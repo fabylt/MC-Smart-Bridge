@@ -1,3 +1,5 @@
+import type { Language } from './i18n';
+
 export interface SampleRecipeTemplate {
   id: string;
   label: string;
@@ -7,7 +9,7 @@ export interface SampleRecipeTemplate {
   rawText: string;
 }
 
-export const SAMPLE_RECIPES: SampleRecipeTemplate[] = [
+const SAMPLE_RECIPES_IT: SampleRecipeTemplate[] = [
   {
     id: 'spezzatino',
     label: 'Spezzatino di manzo con patate',
@@ -103,3 +105,106 @@ Procedimento:
 6. Negli ultimi 10 minuti aggiungere il latte intero per ammorbidire l'acidità del pomodoro.`,
   },
 ];
+
+const SAMPLE_RECIPES_EN: SampleRecipeTemplate[] = [
+  {
+    id: 'spezzatino',
+    label: 'Beef & Potato Stew',
+    sourceLabel: 'Traditional recipe · 4 servings',
+    servingsLabel: '4 servings',
+    coverImageUrl: '/src/assets/images/sample_spezzatino_patate_1795433796516.jpg',
+    rawText: `Beef and Potato Stew (4 servings)
+Prep: 15 min | Cook: 65 min
+
+Ingredients:
+- 600 g beef chuck cut into 3 cm cubes
+- 450 g waxy yellow potatoes, cubed
+- 1 yellow onion (100 g)
+- 1 carrot (80 g)
+- 1 celery stalk (50 g)
+- 40 g extra virgin olive oil
+- 100 ml dry red wine
+- 350 ml hot beef broth
+- 2 tbsp tomato paste (30 g)
+- 20 g all-purpose flour to dust the beef
+- 1 rosemary sprig
+- 8 g fine salt
+- 2 g freshly ground black pepper
+
+Instructions (Thermomix / traditional style):
+1. Place onion, carrot, and celery in the bowl and chop 5 sec / Speed 5.
+2. Add 40 g olive oil and sauté 4 min / 120°C / Speed 1.
+3. Add floured beef cubes and brown 6 min / 120°C / Reverse / Speed 1.
+4. Deglaze with red wine 3 min / 100°C / Reverse / Speed 1 without measuring cup.
+5. Add tomato paste, hot broth, rosemary, salt, and pepper. Cook 40 min / 95°C / Reverse / Speed 1.
+6. Add cubed potatoes and cook 20 min / 95°C / Reverse / Speed 1 until meat is tender and potatoes hold their shape.`,
+  },
+  {
+    id: 'risotto-porcini',
+    label: 'Creamy Porcini Mushroom Risotto',
+    sourceLabel: 'Traditional recipe · 4 servings',
+    servingsLabel: '4 servings',
+    coverImageUrl: '/src/assets/images/sample_risotto_porcini_1795433796808.jpg',
+    rawText: `Creamy Porcini Mushroom Risotto (4 servings)
+Prep: 15 min | Cook: 25 min
+
+Ingredients:
+- 320 g Carnaroli risotto rice
+- 300 g fresh porcini mushrooms, cleaned and sliced (or 35 g dried porcini, rehydrated)
+- 1 shallot (40 g)
+- 1 garlic clove
+- 35 g extra virgin olive oil
+- 80 ml dry white wine
+- 850 ml hot vegetable broth
+- 40 g cold butter, cubed
+- 60 g grated Parmigiano Reggiano
+- 8 g fine salt
+- 1 bunch fresh chopped parsley
+
+Instructions:
+1. Chop shallot and garlic 4 sec / Speed 5, scrape down the sides.
+2. Add olive oil and sauté 3 min / 120°C / Speed 1.
+3. Add porcini mushrooms and cook 4 min / 120°C / Reverse / Speed 1.
+4. Add Carnaroli rice and toast 3 min / 120°C / Reverse / Speed 1 without measuring cup.
+5. Deglaze with white wine 2 min / 100°C / Reverse / Speed 1 without measuring cup.
+6. Pour in hot vegetable broth and salt, cook 14 min / 100°C / Reverse / Speed 1 with simmering basket instead of measuring cup.
+7. Stir in cold butter, Parmigiano, and parsley 1 min / Reverse / Speed 1.`,
+  },
+  {
+    id: 'ragu-bolognese',
+    label: 'Classic Bolognese Ragù',
+    sourceLabel: 'Traditional recipe · 4 servings',
+    servingsLabel: '4 servings',
+    coverImageUrl: '/src/assets/images/sample_ragu_bolognese_1795433797508.jpg',
+    rawText: `Classic Bolognese Ragù (4 servings)
+Prep: 15 min | Cook: 75 min
+
+Ingredients:
+- 400 g ground beef and pork mix
+- 100 g pancetta, finely diced
+- 1 onion (80 g)
+- 1 carrot (70 g)
+- 1 celery stalk (50 g)
+- 30 g extra virgin olive oil
+- 100 ml dry red wine
+- 400 g tomato passata
+- 100 ml whole milk
+- 100 ml beef broth
+- 8 g fine salt
+- 2 g black pepper and a pinch of nutmeg
+
+Instructions:
+1. Finely chop onion, carrot, celery, and pancetta 6 sec / Speed 6.
+2. Add olive oil and sauté 5 min / 120°C / Speed 1.
+3. Add ground meat and brown well 8 min / 120°C / Reverse / Speed 1.
+4. Deglaze with red wine 4 min / 100°C / Reverse / Speed 1 without measuring cup.
+5. Add tomato passata, broth, salt, pepper, and nutmeg. Simmer 55 min / 95°C / Reverse / Speed 1.
+6. In the last 10 minutes add whole milk to mellow the tomato acidity.`,
+  },
+];
+
+export function getSampleRecipes(lang: Language): SampleRecipeTemplate[] {
+  return lang === 'en' ? SAMPLE_RECIPES_EN : SAMPLE_RECIPES_IT;
+}
+
+export const SAMPLE_RECIPES = SAMPLE_RECIPES_IT;

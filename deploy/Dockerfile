@@ -2,7 +2,7 @@ FROM node:22-slim
 
 WORKDIR /app
 
-# Dipendenze di sistema leggere per sharp e better-sqlite3 su ARM64/x86_64
+# Lightweight build dependencies for sharp and better-sqlite3 (amd64 & arm64)
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./

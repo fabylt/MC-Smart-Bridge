@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { MC_CATEGORIES, type ConvertedRecipe, type StoredRecipeRecord } from '../shared/types';
 import { api } from '../lib/api';
+import { formatCategoryLabel, useLanguage } from '../lib/i18n';
 
 interface HistoryViewProps {
   recipes: StoredRecipeRecord[];
@@ -28,6 +29,9 @@ export function HistoryView({
   onGoToConverter,
   onNotify,
 }: HistoryViewProps) {
+  const { lang, dateLocale } = useLanguage();
+  const isEn = lang === 'en';
+
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -40,10 +44,11 @@ export function HistoryView({
       return (
         r.title.toLowerCase().includes(q) ||
         (r.sourceUrl || '').toLowerCase().includes(q) ||
-        r.category.toLowerCase().includes(q)
+        r.category.toLowerCase().includes(q) ||
+        formatCategoryLabel(r.category, lang).toLowerCase().includes(q)
       );
     });
-  }, [recipes, query, categoryFilter]);
+  }, [recipes, query, categoryFilter, lang]);
 
   async function handleRetryUpload(record: StoredRecipeRecord) {
     setBusyId(record.id);
@@ -52,7 +57,14 @@ export function HistoryView({
       onNotify(res.message, res.uploadedToCloud ? 'success' : 'error');
       onRefresh();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Errore nel caricamento remoto.', 'error');
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? 'Remote cloud upload failed.'
+            : 'Errore nel caricamento remoto.',
+        'error'
+      );
     } finally {
       setBusyId(null);
     }
@@ -62,10 +74,22 @@ export function HistoryView({
     setBusyId(record.id);
     try {
       await api.deleteRecipe(record.id);
-      onNotify(`Ricetta "${record.title}" rimossa dallo storico locale.`, 'info');
+      onNotify(
+        isEn
+          ? `Recipe "${record.title}" removed from local history.`
+          : `Ricetta "${record.title}" rimossa dallo storico locale.`,
+        'info'
+      );
       onRefresh();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Errore durante la rimozione.', 'error');
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? 'Failed to delete recipe.'
+            : 'Errore durante la rimozione.',
+        'error'
+      );
     } finally {
       setBusyId(null);
     }
@@ -76,11 +100,22 @@ export function HistoryView({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Storico Ricette e Registro Anti-Duplicati
+            {isEn
+              ? 'Recipe History & Duplicate Registry'
+              : 'Storico Ricette e Registro Anti-Duplicati'}
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Database SQLite locale (<span className="font-mono text-xs">data/recipes.db</span>)
-            usato per prevenire importazioni doppie su URL normalizzati e titoli simili (&gt;85%).
+            {isEn ? (
+              <>
+                Local SQLite database (<span className="font-mono text-xs">data/recipes.db</span>)
+                used to prevent duplicate imports across normalized URLs and similar titles (&gt;85%).
+              </>
+            ) : (
+              <>
+                Database SQLite locale (<span className="font-mono text-xs">data/recipes.db</span>)
+                usato per prevenire importazioni doppie su URL normalizzati e titoli simili (&gt;85%).
+              </>
+            )}
           </p>
         </div>
         <button
@@ -89,7 +124,7 @@ export function HistoryView({
           className="h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Aggiorna elenco</span>
+          <span>{isEn ? 'Refresh list' : 'Aggiorna elenco'}</span>
         </button>
       </div>
 
@@ -98,21 +133,23 @@ export function HistoryView({
         <div className="relative flex-1 min-w-[240px] max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <label htmlFor="history-search" className="sr-only">
-            Cerca nello storico ricette
+            {isEn ? 'Search recipe history' : 'Cerca nello storico ricette'}
           </label>
           <input
             id="history-search"
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cerca per titolo, URL o categoria..."
+            placeholder={
+              isEn ? 'Search by title, URL, or category...' : 'Cerca per titolo, URL o categoria...'
+            }
             className="w-full h-10 pl-9 pr-3 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#166534]"
           />
         </div>
 
         <div className="flex items-center gap-2">
           <label htmlFor="history-category" className="text-xs font-medium text-slate-600">
-            Categoria
+            {isEn ? 'Category' : 'Categoria'}
           </label>
           <select
             id="history-category"
@@ -120,10 +157,12 @@ export function HistoryView({
             onChange={(e) => setCategoryFilter(e.target.value)}
             className="h-10 px-3 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-lg"
           >
-            <option value="all">Tutte ({recipes.length})</option>
+            <option value="all">
+              {isEn ? `All (${recipes.length})` : `Tutte (${recipes.length})`}
+            </option>
             {MC_CATEGORIES.map((cat) => (
               <option key={cat} value={cat}>
-                {cat}
+                {formatCategoryLabel(cat, lang)}
               </option>
             ))}
           </select>
@@ -143,13 +182,21 @@ export function HistoryView({
             <UtensilsCrossed className="w-8 h-8 text-slate-300 mx-auto stroke-[1.5]" />
             <h2 className="text-base font-semibold text-slate-900">
               {recipes.length === 0
-                ? 'Nessuna ricetta ancora archiviata'
-                : 'Nessun risultato per i filtri selezionati'}
+                ? isEn
+                  ? 'No recipes saved yet'
+                  : 'Nessuna ricetta ancora archiviata'
+                : isEn
+                  ? 'No matches for current filters'
+                  : 'Nessun risultato per i filtri selezionati'}
             </h2>
             <p className="text-sm text-slate-500 max-w-md mx-auto">
               {recipes.length === 0
-                ? 'Converti e approva la tua prima ricetta: verrà salvata in SQLite con hash del titolo e URL normalizzato.'
-                : 'Prova a cambiare il testo di ricerca o a selezionare tutte le categorie.'}
+                ? isEn
+                  ? 'Convert and approve your first recipe: it will be stored in SQLite with title hash and normalized URL.'
+                  : 'Converti e approva la tua prima ricetta: verrà salvata in SQLite con hash del titolo e URL normalizzato.'
+                : isEn
+                  ? 'Try changing your search terms or selecting all categories.'
+                  : 'Prova a cambiare il testo di ricerca o a selezionare tutte le categorie.'}
             </p>
             {recipes.length === 0 && (
               <div className="pt-2">
@@ -158,7 +205,7 @@ export function HistoryView({
                   onClick={onGoToConverter}
                   className="h-10 px-4 text-sm font-medium text-white bg-[#166534] hover:bg-[#14532D] rounded-lg transition-colors"
                 >
-                  Importa la prima ricetta
+                  {isEn ? 'Import your first recipe' : 'Importa la prima ricetta'}
                 </button>
               </div>
             )}
@@ -168,11 +215,11 @@ export function HistoryView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-3 pl-5 pr-3">Ricetta</th>
-                  <th className="py-3 px-2.5">Scala</th>
-                  <th className="py-3 px-2.5">Nutrizione</th>
-                  <th className="py-3 px-2.5">Stato Cloud</th>
-                  <th className="py-3 pl-2.5 pr-5 text-right">Azioni</th>
+                  <th className="py-3 pl-5 pr-3">{isEn ? 'Recipe' : 'Ricetta'}</th>
+                  <th className="py-3 px-2.5">{isEn ? 'Scale' : 'Scala'}</th>
+                  <th className="py-3 px-2.5">{isEn ? 'Nutrition' : 'Nutrizione'}</th>
+                  <th className="py-3 px-2.5">{isEn ? 'Cloud Status' : 'Stato Cloud'}</th>
+                  <th className="py-3 pl-2.5 pr-5 text-right">{isEn ? 'Actions' : 'Azioni'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-sm">
@@ -193,14 +240,14 @@ export function HistoryView({
                           )}
                         </div>
                         <div className="min-w-0">
-                          <div className="font-medium text-slate-900 truncate">
-                            {rec.title}
-                          </div>
+                          <div className="font-medium text-slate-900 truncate">{rec.title}</div>
                           <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
-                            <span className="truncate">{rec.category}</span>
+                            <span className="truncate">
+                              {formatCategoryLabel(rec.category, lang)}
+                            </span>
                             <span aria-hidden="true">·</span>
                             <span className="font-mono tabular-nums shrink-0">
-                              {new Date(rec.createdAt).toLocaleDateString('it-IT')}
+                              {new Date(rec.createdAt).toLocaleDateString(dateLocale)}
                             </span>
                           </div>
                         </div>
@@ -210,22 +257,24 @@ export function HistoryView({
                     <td className="py-3.5 px-2.5 font-mono text-xs tabular-nums text-slate-700 whitespace-nowrap">
                       <div>{rec.appliedMultiplier}x</div>
                       <div className="text-slate-500">
-                        {rec.originalServings}→{rec.targetServings} porz.
+                        {rec.originalServings}→{rec.targetServings} {isEn ? 'serv.' : 'porz.'}
                       </div>
                     </td>
 
                     <td className="py-3.5 px-2.5 font-mono text-xs tabular-nums text-slate-600 whitespace-nowrap">
                       <div className="text-slate-900 font-medium">{rec.nutrition.kcal} kcal</div>
                       <div className="text-slate-500">
-                        P {rec.nutrition.proteine} · C {rec.nutrition.carboidrati} · G{' '}
-                        {rec.nutrition.grassi}g
+                        P {rec.nutrition.proteine} · C {rec.nutrition.carboidrati} ·{' '}
+                        {isEn ? 'F' : 'G'} {rec.nutrition.grassi}g
                       </div>
                     </td>
 
                     <td className="py-3.5 px-2.5 whitespace-nowrap">
                       {rec.uploadStatus === 'synced' ? (
                         <div className="flex items-center gap-1.5 text-xs">
-                          <span className="font-medium text-[#166534]">Sincronizzata</span>
+                          <span className="font-medium text-[#166534]">
+                            {isEn ? 'Synced' : 'Sincronizzata'}
+                          </span>
                           {rec.remoteUrl && (
                             <a
                               href={rec.remoteUrl}
@@ -233,13 +282,15 @@ export function HistoryView({
                               rel="noreferrer"
                               className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 underline"
                             >
-                              <span>Apri</span>
+                              <span>{isEn ? 'Open' : 'Apri'}</span>
                               <ExternalLink className="w-3 h-3" />
                             </a>
                           )}
                         </div>
                       ) : (
-                        <span className="text-xs font-medium text-amber-700">Bozza locale</span>
+                        <span className="text-xs font-medium text-amber-700">
+                          {isEn ? 'Local draft' : 'Bozza locale'}
+                        </span>
                       )}
                     </td>
 
@@ -250,27 +301,27 @@ export function HistoryView({
                             type="button"
                             disabled={busyId === rec.id}
                             onClick={() => handleRetryUpload(rec)}
-                            aria-label={`Carica su Monsieur Cuisine: ${rec.title}`}
+                            aria-label={`${isEn ? 'Upload to Monsieur Cuisine:' : 'Carica su Monsieur Cuisine:'} ${rec.title}`}
                             className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#166534] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition-colors"
                           >
                             <CloudUpload className="w-3.5 h-3.5" />
-                            <span>Carica MC</span>
+                            <span>{isEn ? 'Upload MC' : 'Carica MC'}</span>
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => onOpenInEditor(rec.recipeJson)}
-                          aria-label={`Apri in editor: ${rec.title}`}
+                          aria-label={`${isEn ? 'Open in editor:' : 'Apri in editor:'} ${rec.title}`}
                           className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-md transition-colors"
                         >
                           <Pencil className="w-3.5 h-3.5" />
-                          <span>Modifica</span>
+                          <span>{isEn ? 'Edit' : 'Modifica'}</span>
                         </button>
                         <button
                           type="button"
                           disabled={busyId === rec.id}
                           onClick={() => handleDelete(rec)}
-                          aria-label={`Elimina ricetta: ${rec.title}`}
+                          aria-label={`${isEn ? 'Delete recipe:' : 'Elimina ricetta:'} ${rec.title}`}
                           className="h-8 w-8 inline-flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />

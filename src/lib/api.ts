@@ -183,6 +183,7 @@ export const api = {
     multiplier: number;
     forceReimport?: boolean;
     coverImageUrl?: string | null;
+    language?: 'it' | 'en';
   }) =>
     apiFetch<{
       recipe: ConvertedRecipe;

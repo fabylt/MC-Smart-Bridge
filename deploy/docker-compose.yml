@@ -1,4 +1,5 @@
-# Alternativa containerizzata multi-arch (linux/arm64 & linux/amd64) per Oracle Cloud VM
+# Multi-arch Docker Compose setup (linux/amd64 & linux/arm64)
+# Works on personal servers, home servers, mini PCs, Raspberry Pi, or any Docker host.
 services:
   mc-bridge:
     build:
@@ -7,6 +8,7 @@ services:
     container_name: mc-smart-bridge
     restart: unless-stopped
     ports:
+      # Bind to localhost when behind Nginx/Caddy, or use "8000:8000" for direct LAN access
       - "127.0.0.1:8000:8000"
     environment:
       - NODE_ENV=production

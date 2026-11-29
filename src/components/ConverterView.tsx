@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, FileText, Globe, Loader2, Sparkles } from 'lucide-react';
 import type { ConvertedRecipe, DuplicateCheckResult } from '../shared/types';
 import { api, ApiError } from '../lib/api';
-import { SAMPLE_RECIPES, type SampleRecipeTemplate } from '../lib/sampleRecipes';
+import { useLanguage } from '../lib/i18n';
+import { getSampleRecipes, type SampleRecipeTemplate } from '../lib/sampleRecipes';
 import { RecipeReviewPanel } from './RecipeReviewPanel';
 
 interface ConverterViewProps {
@@ -18,6 +19,10 @@ export function ConverterView({
   onClearInitialReview,
   onRecipeSaved,
 }: ConverterViewProps) {
+  const { lang, dateLocale } = useLanguage();
+  const isEn = lang === 'en';
+  const sampleRecipes = getSampleRecipes(lang);
+
   const [mode, setMode] = useState<'url' | 'text'>('url');
   const [urlInput, setUrlInput] = useState('');
   const [textInput, setTextInput] = useState('');
@@ -61,11 +66,19 @@ export function ConverterView({
     setBlockedDuplicate(null);
 
     if (mode === 'url' && !urlInput.trim()) {
-      setError('Inserisci l’URL della ricetta da convertire.');
+      setError(
+        isEn
+          ? 'Please enter the recipe URL to convert.'
+          : 'Inserisci l’URL della ricetta da convertire.'
+      );
       return;
     }
     if (mode === 'text' && textInput.trim().length < 20) {
-      setError('Incolla il testo completo della ricetta (titolo, ingredienti e passaggi).');
+      setError(
+        isEn
+          ? 'Paste the full recipe text (title, ingredients, and instructions).'
+          : 'Incolla il testo completo della ricetta (titolo, ingredienti e passaggi).'
+      );
       return;
     }
 
@@ -78,6 +91,7 @@ export function ConverterView({
         multiplier,
         forceReimport,
         coverImageUrl: mode === 'text' ? sampleCoverUrl : null,
+        language: lang,
       });
       setReviewState({
         recipe: result.recipe,
@@ -87,7 +101,13 @@ export function ConverterView({
       if (err instanceof ApiError && err.status === 409 && err.data?.duplicateCheck) {
         setBlockedDuplicate(err.data.duplicateCheck as DuplicateCheckResult);
       }
-      setError(err instanceof Error ? err.message : 'Errore durante la conversione.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? 'Error while converting recipe.'
+            : 'Errore durante la conversione.'
+      );
     } finally {
       setConverting(false);
     }
@@ -115,12 +135,14 @@ export function ConverterView({
     <div className="space-y-8">
       <div className="max-w-3xl">
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
-          Importa e converti una ricetta per Monsieur Cuisine Smart
+          {isEn
+            ? 'Import & convert a recipe for Monsieur Cuisine Smart'
+            : 'Importa e converti una ricetta per Monsieur Cuisine Smart'}
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          Incolla un link (GialloZafferano, Ricettario Bimby, ZauberMix, blog di cucina) o il testo
-          libero. Il motore AI applica il riproporzionamento intelligente, verifica la capienza del
-          boccale da 3 L e sostituisce la Velocità 1 continua con i programmi automatici nativi.
+          {isEn
+            ? 'Paste a recipe link (food blogs, Thermomix/Bimby recipes, GialloZafferano, ZauberMix) or plain text. The AI engine applies smart scaling, checks the 3 L bowl capacity, and replaces continuous Speed 1 with native automatic programs.'
+            : 'Incolla un link (GialloZafferano, Ricettario Bimby, ZauberMix, blog di cucina) o il testo libero. Il motore AI applica il riproporzionamento intelligente, verifica la capienza del boccale da 3 L e sostituisce la Velocità 1 continua con i programmi automatici nativi.'}
         </p>
       </div>
 
@@ -132,7 +154,7 @@ export function ConverterView({
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
           <div
             role="tablist"
-            aria-label="Sorgente ricetta"
+            aria-label={isEn ? 'Recipe source' : 'Sorgente ricetta'}
             className="inline-flex items-center p-1 bg-slate-100 rounded-lg"
           >
             <button
@@ -150,7 +172,7 @@ export function ConverterView({
               }`}
             >
               <Globe className="w-3.5 h-3.5" />
-              <span>Da URL web</span>
+              <span>{isEn ? 'From Web URL' : 'Da URL web'}</span>
             </button>
             <button
               type="button"
@@ -167,13 +189,13 @@ export function ConverterView({
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>Testo libero</span>
+              <span>{isEn ? 'Plain Text' : 'Testo libero'}</span>
             </button>
           </div>
 
           <div className="flex items-center gap-3">
             <label htmlFor="target-multiplier" className="text-xs font-medium text-slate-600">
-              Moltiplicatore target
+              {isEn ? 'Target multiplier' : 'Moltiplicatore target'}
             </label>
             <select
               id="target-multiplier"
@@ -181,11 +203,13 @@ export function ConverterView({
               onChange={(e) => setMultiplier(Number(e.target.value))}
               className="h-9 px-3 text-xs font-mono font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:border-[#166534]"
             >
-              <option value={1}>1.0x (Originale)</option>
+              <option value={1}>{isEn ? '1.0x (Original)' : '1.0x (Originale)'}</option>
               <option value={1.25}>1.25x (+25%)</option>
-              <option value={1.5}>1.5x (5 porz. abbondanti)</option>
+              <option value={1.5}>
+                {isEn ? '1.5x (5 generous servings)' : '1.5x (5 porz. abbondanti)'}
+              </option>
               <option value={1.75}>1.75x</option>
-              <option value={2}>2.0x (Doppio)</option>
+              <option value={2}>{isEn ? '2.0x (Double)' : '2.0x (Doppio)'}</option>
             </select>
           </div>
         </div>
@@ -193,7 +217,7 @@ export function ConverterView({
         {mode === 'url' ? (
           <div>
             <label htmlFor="recipe-url" className="block text-sm font-medium text-slate-800 mb-2">
-              URL della ricetta
+              {isEn ? 'Recipe URL' : 'URL della ricetta'}
             </label>
             <input
               id="recipe-url"
@@ -204,14 +228,17 @@ export function ConverterView({
               className="w-full h-11 px-3.5 text-sm text-slate-900 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#166534]/20 focus:border-[#166534]"
             />
             <p className="mt-2 text-xs text-slate-500">
-              Estrazione automatica Schema.org JSON-LD, foto ad alta risoluzione e controllo
-              anti-duplicati su SQLite prima della conversione.
+              {isEn
+                ? 'Automatic Schema.org JSON-LD extraction, high-resolution cover photo download, and local SQLite duplicate check before conversion.'
+                : 'Estrazione automatica Schema.org JSON-LD, foto ad alta risoluzione e controllo anti-duplicati su SQLite prima della conversione.'}
             </p>
           </div>
         ) : (
           <div>
             <label htmlFor="recipe-text" className="block text-sm font-medium text-slate-800 mb-2">
-              Testo della ricetta (ingredienti e procedimento)
+              {isEn
+                ? 'Recipe text (ingredients & steps)'
+                : 'Testo della ricetta (ingredienti e procedimento)'}
             </label>
             <textarea
               id="recipe-text"
@@ -221,7 +248,11 @@ export function ConverterView({
                 setTextInput(e.target.value);
                 if (!e.target.value.trim()) setSampleCoverUrl(null);
               }}
-              placeholder="Incolla qui titolo, porzioni, elenco ingredienti e passaggi della ricetta (anche in formato Bimby/Thermomix o tradizionale)..."
+              placeholder={
+                isEn
+                  ? 'Paste the title, servings, ingredient list, and steps here (Thermomix/Bimby or traditional format)...'
+                  : 'Incolla qui titolo, porzioni, elenco ingredienti e passaggi della ricetta (anche in formato Bimby/Thermomix o tradizionale)...'
+              }
               className="w-full p-3.5 text-sm text-slate-900 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#166534]/20 focus:border-[#166534] leading-relaxed"
             />
           </div>
@@ -233,11 +264,17 @@ export function ConverterView({
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
               <div className="text-sm text-amber-950">
-                <p className="font-medium">Ricetta già importata nello storico locale:</p>
+                <p className="font-medium">
+                  {isEn
+                    ? 'Recipe already imported in local history:'
+                    : 'Ricetta già importata nello storico locale:'}
+                </p>
                 <p className="text-xs text-amber-900 mt-0.5">
                   {blockedDuplicate.matches[0]?.title}
                   {blockedDuplicate.matches[0]?.importedAt
-                    ? ` · importata il ${new Date(blockedDuplicate.matches[0].importedAt).toLocaleDateString('it-IT')}`
+                    ? ` · ${isEn ? 'imported on' : 'importata il'} ${new Date(
+                        blockedDuplicate.matches[0].importedAt
+                      ).toLocaleDateString(dateLocale)}`
                     : ''}
                 </p>
               </div>
@@ -262,7 +299,11 @@ export function ConverterView({
               onChange={(e) => setForceReimport(e.target.checked)}
               className="w-4 h-4 rounded border-slate-300 text-[#166534] focus:ring-[#166534]"
             />
-            <span>Forza re-importazione anche se già presente nello storico</span>
+            <span>
+              {isEn
+                ? 'Force re-import even if already present in history'
+                : 'Forza re-importazione anche se già presente nello storico'}
+            </span>
           </label>
 
           <button
@@ -273,12 +314,14 @@ export function ConverterView({
             {converting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Conversione AI in corso...</span>
+                <span>{isEn ? 'AI conversion in progress...' : 'Conversione AI in corso...'}</span>
               </>
             ) : (
               <>
                 <Sparkles className="w-4 h-4" />
-                <span>Analizza e Converti per MC Smart</span>
+                <span>
+                  {isEn ? 'Analyze & Convert for MC Smart' : 'Analizza e Converti per MC Smart'}
+                </span>
               </>
             )}
           </button>
@@ -290,17 +333,18 @@ export function ConverterView({
         <div className="flex items-baseline justify-between">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              Ricette di esempio per test rapido
+              {isEn ? 'Sample recipes for quick testing' : 'Ricette di esempio per test rapido'}
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
-              Carica una ricetta italiana da 4 porzioni per verificare subito lo scaling 1,5x e la
-              sostituzione con i programmi Rosolare e Cottura lenta.
+              {isEn
+                ? 'Load a 4-serving traditional recipe to test 1.5x smart scaling and automatic Searing / Slow Cooking replacement.'
+                : 'Carica una ricetta italiana da 4 porzioni per verificare subito lo scaling 1,5x e la sostituzione con i programmi Rosolare e Cottura lenta.'}
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {SAMPLE_RECIPES.map((sample) => (
+          {sampleRecipes.map((sample) => (
             <button
               key={sample.id}
               type="button"
@@ -322,7 +366,9 @@ export function ConverterView({
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">{sample.sourceLabel}</p>
                 </div>
-                <span className="text-xs font-medium text-[#166534]">Carica nel convertitore →</span>
+                <span className="text-xs font-medium text-[#166534]">
+                  {isEn ? 'Load into converter →' : 'Carica nel convertitore →'}
+                </span>
               </div>
             </button>
           ))}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
+import { LanguageToggle, useLanguage } from '../lib/i18n';
 
 interface AuthScreenProps {
   needsSetup: boolean;
@@ -8,6 +9,9 @@ interface AuthScreenProps {
 }
 
 export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
+
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -20,17 +24,21 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
 
     const trimmed = password.trim();
     if (!trimmed) {
-      setError('Inserisci la password per continuare.');
+      setError(isEn ? 'Enter a password to continue.' : 'Inserisci la password per continuare.');
       return;
     }
 
     if (needsSetup) {
       if (trimmed.length < 6) {
-        setError('Scegli una password di almeno 6 caratteri.');
+        setError(
+          isEn
+            ? 'Choose a password of at least 6 characters.'
+            : 'Scegli una password di almeno 6 caratteri.'
+        );
         return;
       }
       if (trimmed !== confirmPassword.trim()) {
-        setError('Le due password non coincidono.');
+        setError(isEn ? 'Passwords do not match.' : 'Le due password non coincidono.');
         return;
       }
     }
@@ -47,7 +55,7 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
-        setError('Errore di connessione al server.');
+        setError(isEn ? 'Unable to reach the server.' : 'Errore di connessione al server.');
       }
     } finally {
       setSubmitting(false);
@@ -55,19 +63,31 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] flex flex-col justify-between px-4 py-10">
-      <div className="max-w-md w-full mx-auto my-auto">
+    <div className="min-h-screen bg-[#F8F9FA] flex flex-col justify-between px-4 py-8 sm:py-10">
+      <div className="max-w-md w-full mx-auto flex justify-end">
+        <LanguageToggle />
+      </div>
+
+      <div className="max-w-md w-full mx-auto my-auto py-6">
         <div className="mb-8">
           <p className="text-sm font-medium text-[#166534] mb-2">MC Smart Bridge</p>
           <h1 className="text-3xl font-semibold tracking-tight text-slate-900">
             {needsSetup
-              ? 'Configura la password di accesso'
-              : 'Accedi al ponte Monsieur Cuisine'}
+              ? isEn
+                ? 'Set up your admin password'
+                : 'Configura la password di accesso'
+              : isEn
+                ? 'Sign in to MC Smart Bridge'
+                : 'Accedi al ponte Monsieur Cuisine'}
           </h1>
           <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
             {needsSetup
-              ? 'Primo avvio rilevato: imposta la password amministratore per proteggere il convertitore, le impostazioni .env e i cookie cloud.'
-              : 'Inserisci la password configurata per accedere al convertitore AI, allo storico SQLite e alla sincronizzazione cloud.'}
+              ? isEn
+                ? 'First launch detected: create an admin password to protect the recipe converter, .env settings, and cloud session cookies.'
+                : 'Primo avvio rilevato: imposta la password amministratore per proteggere il convertitore, le impostazioni .env e i cookie cloud.'
+              : isEn
+                ? 'Enter your configured password to access the AI recipe converter, SQLite history, and cloud synchronization.'
+                : 'Inserisci la password configurata per accedere al convertitore AI, allo storico SQLite e alla sincronizzazione cloud.'}
           </p>
         </div>
 
@@ -80,7 +100,11 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
               htmlFor="auth-password"
               className="block text-sm font-medium text-slate-800 mb-1.5"
             >
-              {needsSetup ? 'Nuova password amministratore' : 'Password'}
+              {needsSetup
+                ? isEn
+                  ? 'New admin password'
+                  : 'Nuova password amministratore'
+                : 'Password'}
             </label>
             <div className="relative">
               <input
@@ -89,14 +113,30 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
                 autoComplete={needsSetup ? 'new-password' : 'current-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={needsSetup ? 'Almeno 6 caratteri' : 'Inserisci password'}
+                placeholder={
+                  needsSetup
+                    ? isEn
+                      ? 'At least 6 characters'
+                      : 'Almeno 6 caratteri'
+                    : isEn
+                      ? 'Enter password'
+                      : 'Inserisci password'
+                }
                 className="w-full h-11 pl-3.5 pr-11 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#166534]/20 focus:border-[#166534] transition-colors"
                 required
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Nascondi password' : 'Mostra password'}
+                aria-label={
+                  showPassword
+                    ? isEn
+                      ? 'Hide password'
+                      : 'Nascondi password'
+                    : isEn
+                      ? 'Show password'
+                      : 'Mostra password'
+                }
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -110,7 +150,7 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
                 htmlFor="auth-password-confirm"
                 className="block text-sm font-medium text-slate-800 mb-1.5"
               >
-                Conferma password
+                {isEn ? 'Confirm password' : 'Conferma password'}
               </label>
               <input
                 id="auth-password-confirm"
@@ -118,7 +158,7 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
                 autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Ripeti la password"
+                placeholder={isEn ? 'Repeat password' : 'Ripeti la password'}
                 className="w-full h-11 px-3.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#166534]/20 focus:border-[#166534] transition-colors"
                 required
               />
@@ -142,22 +182,31 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
             {needsSetup ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
             <span>
               {submitting
-                ? 'Verifica in corso...'
+                ? isEn
+                  ? 'Verifying...'
+                  : 'Verifica in corso...'
                 : needsSetup
-                  ? 'Imposta password ed entra'
-                  : 'Accedi'}
+                  ? isEn
+                    ? 'Set password & continue'
+                    : 'Imposta password ed entra'
+                  : isEn
+                    ? 'Sign in'
+                    : 'Accedi'}
             </span>
           </button>
 
           <p className="text-xs text-slate-500 leading-relaxed pt-1">
-            Sessione protetta tramite cookie firmato HttpOnly. Puoi modificare la password in
-            qualsiasi momento dal pannello Impostazioni .env.
+            {isEn
+              ? 'Protected by a signed HttpOnly session cookie. You can update the password anytime from the Settings (.env) panel.'
+              : 'Sessione protetta tramite cookie firmato HttpOnly. Puoi modificare la password in qualsiasi momento dal pannello Impostazioni .env.'}
           </p>
         </form>
       </div>
 
       <footer className="text-center text-xs text-slate-500">
-        MC Smart Bridge · Self-Hosted per Silvercrest Monsieur Cuisine Smart
+        {isEn
+          ? 'MC Smart Bridge · Self-Hosted for Silvercrest Monsieur Cuisine Smart'
+          : 'MC Smart Bridge · Self-Hosted per Silvercrest Monsieur Cuisine Smart'}
       </footer>
     </div>
   );
