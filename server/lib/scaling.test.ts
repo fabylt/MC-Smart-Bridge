@@ -172,8 +172,21 @@ test('adjustStepDurationForScale extends rosolare and cuocere times when scaling
     useBladeCover: false,
   };
 
+  const oven: RecipeStep = {
+    id: 's3',
+    stepNumber: 3,
+    instruction: 'Cuocere in forno statico a 180°C per 40 minuti',
+    program: 'external',
+    durationSec: 2400,
+    temperatureC: 180,
+    speed: null,
+    reverse: false,
+    useBladeCover: false,
+  };
+
   assert.equal(adjustStepDurationForScale(soffritto, 1.0, 1.5), 390);
   assert.equal(adjustStepDurationForScale(boiling, 1.0, 1.5), 750);
+  assert.equal(adjustStepDurationForScale(oven, 1.0, 1.5), 2400);
 });
 
 test('rescaleRecipe recalculates ingredients, multiplier, and step duration when changing targetServings', () => {

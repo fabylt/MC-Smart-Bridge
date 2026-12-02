@@ -41,6 +41,7 @@ const PROGRAM_EN: Record<McProgramMode, string> = {
   frullare: 'Pureeing',
   turbo: 'Turbo',
   prep: 'Prep / Scale',
+  external: 'Off-Device (Oven / Manual)',
 };
 
 const PROGRAM_IT: Record<McProgramMode, string> = {
@@ -53,6 +54,7 @@ const PROGRAM_IT: Record<McProgramMode, string> = {
   frullare: 'Frullare / Passare',
   turbo: 'Turbo',
   prep: 'Preparazione / Bilancia',
+  external: 'Fuori dal boccale (Forno / Manuale)',
 };
 
 export function formatCategoryLabel(category: McCategory, lang: Language): string {

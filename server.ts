@@ -361,6 +361,11 @@ app.post('/api/recipes/convert', requireAuth, async (req, res) => {
     }
 
     const language: 'it' | 'en' = req.body?.language === 'en' ? 'en' : 'it';
+    const rawSourceMode = req.body?.sourceMode;
+    const sourceMode: 'auto' | 'mc_smart_native' | 'convert' =
+      rawSourceMode === 'mc_smart_native' || rawSourceMode === 'convert'
+        ? rawSourceMode
+        : 'auto';
 
     const converted = await convertRecipeWithGemini({
       rawText,
@@ -370,6 +375,7 @@ app.post('/api/recipes/convert', requireAuth, async (req, res) => {
       requestedMultiplier,
       servingsHint,
       language,
+      sourceMode,
     });
 
     // Post-conversion duplicate check against BOTH SQLite and remote Monsieur Cuisine cloud

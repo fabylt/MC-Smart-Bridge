@@ -322,7 +322,12 @@ export function adjustStepDurationForScale(
   fromMultiplier: number,
   toMultiplier: number
 ): number {
-  if (step.durationSec <= 0 || fromMultiplier === toMultiplier) {
+  if (
+    step.durationSec <= 0 ||
+    fromMultiplier === toMultiplier ||
+    step.program === 'prep' ||
+    step.program === 'external'
+  ) {
     return step.durationSec;
   }
   const scaledUp = toMultiplier >= 1.35 && fromMultiplier < 1.35;

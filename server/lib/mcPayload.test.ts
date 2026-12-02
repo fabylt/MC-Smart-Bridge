@@ -344,3 +344,63 @@ test('buildMonsieurCuisinePayload splits >230-char text instructions cleanly wit
   const reconstructed = steps.map((s) => s.description).join(' ');
   assert.equal(reconstructed, veryLongText);
 });
+
+test('buildMonsieurCuisinePayload keeps external off-device steps (brushing, oven baking) as full-text guided steps', () => {
+  const brushingText =
+    'Spennellare delicatamente la superficie della torta con un mix di tuorlo e latte, quindi cospargere con zucchero di canna.';
+  const ovenText =
+    'Cuocere in forno statico preriscaldato a 180°C per 40 minuti nel ripiano centrale fino a doratura, verificando con la prova stecchino.';
+
+  const payload = buildMonsieurCuisinePayload(
+    {
+      ...sampleRecipe,
+      isNativeMcSmart: true,
+      steps: [
+        {
+          id: 'e1',
+          stepNumber: 1,
+          instruction: 'Impastare nel boccale per 2 minuti.',
+          program: 'impastare',
+          durationSec: 120,
+          temperatureC: null,
+          speed: null,
+          reverse: false,
+          useBladeCover: false,
+        },
+        {
+          id: 'e2',
+          stepNumber: 2,
+          instruction: brushingText,
+          program: 'external',
+          durationSec: 0,
+          temperatureC: null,
+          speed: null,
+          reverse: false,
+          useBladeCover: false,
+        },
+        {
+          id: 'e3',
+          stepNumber: 3,
+          instruction: ovenText,
+          program: 'external',
+          durationSec: 2400,
+          temperatureC: 180,
+          speed: null,
+          reverse: false,
+          useBladeCover: false,
+        },
+      ],
+    },
+    { locale: 'it-IT' }
+  );
+
+  const steps = payload.servingSizes[0].steps;
+  assert.equal(steps.length, 3);
+  assert.equal(steps[0].mode?.type, 'kneading_solid_dough');
+  assert.equal(steps[1].mode, null);
+  assert.equal(steps[1].description, brushingText);
+  assert.equal(steps[2].mode, null);
+  assert.equal(steps[2].description, ovenText);
+  assert.ok(steps[2].title.length <= 70);
+});
+

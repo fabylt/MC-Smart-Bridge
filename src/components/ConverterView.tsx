@@ -28,6 +28,7 @@ export function ConverterView({
   const [textInput, setTextInput] = useState('');
   const [sampleCoverUrl, setSampleCoverUrl] = useState<string | null>(null);
   const [multiplier, setMultiplier] = useState<number>(defaultMultiplier);
+  const [sourceMode, setSourceMode] = useState<'auto' | 'mc_smart_native' | 'convert'>('auto');
   const [forceReimport, setForceReimport] = useState(false);
   const [converting, setConverting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,6 +93,7 @@ export function ConverterView({
         forceReimport,
         coverImageUrl: mode === 'text' ? sampleCoverUrl : null,
         language: lang,
+        sourceMode,
       });
       setReviewState({
         recipe: result.recipe,
@@ -141,8 +143,8 @@ export function ConverterView({
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
           {isEn
-            ? 'Paste a recipe link (food blogs, Thermomix/Bimby recipes, GialloZafferano, ZauberMix) or plain text. The AI engine applies smart scaling, checks the 3 L bowl capacity, and replaces continuous Speed 1 with native automatic programs.'
-            : 'Incolla un link (GialloZafferano, Ricettario Bimby, ZauberMix, blog di cucina) o il testo libero. Il motore AI applica il riproporzionamento intelligente, verifica la capienza del boccale da 3 L e sostituisce la Velocità 1 continua con i programmi automatici nativi.'}
+            ? 'Paste a recipe link or plain text. Recipes already written for Monsieur Cuisine Smart are structured directly without altering their parameters; traditional or Thermomix/Bimby recipes are converted automatically. Off-device steps (oven baking, brushing, resting) are always preserved.'
+            : 'Incolla un link o il testo libero. Se la ricetta è già per Monsieur Cuisine Smart vengono elaborati solo i passaggi senza convertirla; se è tradizionale o Bimby viene convertita automaticamente. I passaggi esterni (forno, spennellatura, riposo) vengono sempre inclusi.'}
         </p>
       </div>
 
@@ -193,24 +195,50 @@ export function ConverterView({
             </button>
           </div>
 
-          <div className="flex items-center gap-3">
-            <label htmlFor="target-multiplier" className="text-xs font-medium text-slate-600">
-              {isEn ? 'Target multiplier' : 'Moltiplicatore target'}
-            </label>
-            <select
-              id="target-multiplier"
-              value={multiplier}
-              onChange={(e) => setMultiplier(Number(e.target.value))}
-              className="h-9 px-3 text-xs font-mono font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:border-[#166534]"
-            >
-              <option value={1}>{isEn ? '1.0x (Original)' : '1.0x (Originale)'}</option>
-              <option value={1.25}>1.25x (+25%)</option>
-              <option value={1.5}>
-                {isEn ? '1.5x (5 generous servings)' : '1.5x (5 porz. abbondanti)'}
-              </option>
-              <option value={1.75}>1.75x</option>
-              <option value={2}>{isEn ? '2.0x (Double)' : '2.0x (Doppio)'}</option>
-            </select>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <label htmlFor="recipe-source-mode" className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                {isEn ? 'Processing' : 'Elaborazione'}
+              </label>
+              <select
+                id="recipe-source-mode"
+                value={sourceMode}
+                onChange={(e) =>
+                  setSourceMode(e.target.value as 'auto' | 'mc_smart_native' | 'convert')
+                }
+                className="h-9 px-3 text-xs font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:border-[#166534]"
+              >
+                <option value="auto">
+                  {isEn ? 'Auto-detect (MC Smart / Convert)' : 'Auto-rileva (MC Smart / Converti)'}
+                </option>
+                <option value="mc_smart_native">
+                  {isEn ? 'Already MC Smart (steps only)' : 'Già MC Smart (solo passaggi)'}
+                </option>
+                <option value="convert">
+                  {isEn ? 'Convert (Traditional / Bimby)' : 'Converti (Tradizionale / Bimby)'}
+                </option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="target-multiplier" className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                {isEn ? 'Multiplier' : 'Moltiplicatore'}
+              </label>
+              <select
+                id="target-multiplier"
+                value={multiplier}
+                onChange={(e) => setMultiplier(Number(e.target.value))}
+                className="h-9 px-3 text-xs font-mono font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:border-[#166534]"
+              >
+                <option value={1}>{isEn ? '1.0x (Original)' : '1.0x (Originale)'}</option>
+                <option value={1.25}>1.25x (+25%)</option>
+                <option value={1.5}>
+                  {isEn ? '1.5x (5 generous servings)' : '1.5x (5 porz. abbondanti)'}
+                </option>
+                <option value={1.75}>1.75x</option>
+                <option value={2}>{isEn ? '2.0x (Double)' : '2.0x (Doppio)'}</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -314,13 +342,27 @@ export function ConverterView({
             {converting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>{isEn ? 'AI conversion in progress...' : 'Conversione AI in corso...'}</span>
+                <span>
+                  {sourceMode === 'mc_smart_native'
+                    ? isEn
+                      ? 'Processing MC Smart steps...'
+                      : 'Elaborazione passaggi MC Smart...'
+                    : isEn
+                      ? 'AI processing in progress...'
+                      : 'Elaborazione AI in corso...'}
+                </span>
               </>
             ) : (
               <>
                 <Sparkles className="w-4 h-4" />
                 <span>
-                  {isEn ? 'Analyze & Convert for MC Smart' : 'Analizza e Converti per MC Smart'}
+                  {sourceMode === 'mc_smart_native'
+                    ? isEn
+                      ? 'Extract MC Smart Steps'
+                      : 'Elabora Passaggi MC Smart'
+                    : isEn
+                      ? 'Analyze & Process for MC Smart'
+                      : 'Analizza ed Elabora per MC Smart'}
                 </span>
               </>
             )}

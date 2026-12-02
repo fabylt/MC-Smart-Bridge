@@ -308,6 +308,26 @@ export function RecipeReviewPanel({
     }));
   }
 
+  function addExternalStep() {
+    setRecipe((prev) => ({
+      ...prev,
+      steps: [
+        ...prev.steps,
+        {
+          id: `step-${Date.now()}`,
+          stepNumber: prev.steps.length + 1,
+          instruction: '',
+          program: 'external',
+          durationSec: 0,
+          temperatureC: null,
+          speed: null,
+          reverse: false,
+          useBladeCover: false,
+        },
+      ],
+    }));
+  }
+
   function removeStep(id: string) {
     setRecipe((prev) => ({
       ...prev,
@@ -425,6 +445,28 @@ export function RecipeReviewPanel({
           </button>
         </div>
       </div>
+
+      {/* Native Monsieur Cuisine Smart notice */}
+      {recipe.isNativeMcSmart && (
+        <section
+          aria-label={isEn ? 'Native Monsieur Cuisine Smart mode' : 'Modalità nativa Monsieur Cuisine Smart'}
+          className="bg-emerald-50 border border-emerald-200 rounded-xl px-5 py-3.5 flex items-start gap-3"
+        >
+          <Check className="w-4 h-4 text-[#166534] shrink-0 mt-0.5" />
+          <div className="text-sm text-emerald-950">
+            <span className="font-semibold">
+              {isEn
+                ? 'Native Monsieur Cuisine Smart recipe detected'
+                : 'Ricetta nativa Monsieur Cuisine Smart rilevata'}
+            </span>
+            <span className="text-emerald-900">
+              {isEn
+                ? ' — Original machine steps and parameters were extracted directly without conversion, keeping all off-device steps (oven baking, brushing, resting).'
+                : ' — I passaggi e i parametri originali della macchina sono stati elaborati fedelmente senza conversione, includendo anche i passaggi esterni (forno, spennellatura, riposo).'}
+            </span>
+          </div>
+        </section>
+      )}
 
       {/* Duplicate warning panel */}
       {duplicateCheck.hasDuplicate && (
@@ -1301,172 +1343,231 @@ export function RecipeReviewPanel({
 
       {/* Cooking Steps Editor */}
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold text-slate-900">
               {isEn
-                ? `Monsieur Cuisine Smart Steps (${recipe.steps.length})`
-                : `Passaggi Monsieur Cuisine Smart (${recipe.steps.length})`}
+                ? `Recipe Steps (${recipe.steps.length})`
+                : `Passaggi della Ricetta (${recipe.steps.length})`}
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
               {isEn
-                ? 'Edit automatic program, duration, temperature, Reverse rotation, or Blade Cover note.'
-                : 'Modifica programma automatico, durata, temperatura, senso Antiorario o nota Coprilame.'}
+                ? 'Edit Monsieur Cuisine Smart programs or off-device steps (oven baking, brushing, proofing, plating).'
+                : 'Modifica i programmi Monsieur Cuisine Smart o i passaggi esterni (cottura al forno, spennellatura, lievitazione, impiattamento).'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={addStep}
-            className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{isEn ? 'Add step' : 'Aggiungi passaggio'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={addExternalStep}
+              className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Add off-device step (Oven/Manual)' : 'Aggiungi passaggio esterno (Forno/Manuale)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={addStep}
+              className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Add MC Smart step' : 'Aggiungi passaggio MC Smart'}</span>
+            </button>
+          </div>
         </div>
 
         <div className="divide-y divide-slate-200 border-t border-slate-200">
-          {recipe.steps.map((step, index) => (
-            <div key={step.id} className="py-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 text-sm">
-                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                    Step {index + 1}
-                  </span>
-                  <span className="text-slate-300" aria-hidden="true">
-                    /
-                  </span>
-                  <span className="text-xs text-slate-600 font-mono tabular-nums">
-                    {formatProgramLabel(step.program, lang)} · {formatDuration(step.durationSec)}
-                    {step.temperatureC ? ` · ${step.temperatureC}°C` : ''}
-                    {step.program === 'manual' && step.speed
-                      ? ` · ${isEn ? 'Spd.' : 'Vel.'} ${step.speed}`
-                      : ''}
-                    {step.reverse ? (isEn ? ' · Reverse' : ' · Antiorario') : ''}
-                    {step.useBladeCover ? (isEn ? ' · Blade Cover' : ' · Coprilame') : ''}
-                  </span>
-                </div>
+          {recipe.steps.map((step, index) => {
+            const isOffDeviceOrPrep = step.program === 'prep' || step.program === 'external';
+            return (
+              <div key={step.id} className="py-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5 text-sm">
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      Step {index + 1}
+                    </span>
+                    <span className="text-slate-300" aria-hidden="true">
+                      /
+                    </span>
+                    <span
+                      className={`text-xs font-mono tabular-nums ${
+                        step.program === 'external' ? 'text-amber-800 font-medium' : 'text-slate-600'
+                      }`}
+                    >
+                      {formatProgramLabel(step.program, lang)}
+                      {step.durationSec > 0 ? ` · ${formatDuration(step.durationSec)}` : ''}
+                      {step.temperatureC ? ` · ${step.temperatureC}°C` : ''}
+                      {step.program === 'manual' && step.speed
+                        ? ` · ${isEn ? 'Spd.' : 'Vel.'} ${step.speed}`
+                        : ''}
+                      {!isOffDeviceOrPrep && step.reverse
+                        ? isEn
+                          ? ' · Reverse'
+                          : ' · Antiorario'
+                        : ''}
+                      {!isOffDeviceOrPrep && step.useBladeCover
+                        ? isEn
+                          ? ' · Blade Cover'
+                          : ' · Coprilame'
+                        : ''}
+                    </span>
+                  </div>
 
-                <button
-                  type="button"
-                  onClick={() => removeStep(step.id)}
-                  aria-label={`${isEn ? 'Remove Step' : 'Rimuovi Step'} ${index + 1}`}
-                  className="h-8 px-2 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>{isEn ? 'Delete' : 'Elimina'}</span>
-                </button>
-              </div>
-
-              <textarea
-                rows={2}
-                aria-label={`${isEn ? 'Instructions Step' : 'Istruzioni Step'} ${index + 1}`}
-                value={step.instruction}
-                onChange={(e) => updateStep(step.id, { instruction: e.target.value })}
-                className="w-full p-3 text-sm text-slate-800 border border-slate-300 rounded-lg focus:outline-none focus:border-[#166534]"
-              />
-
-              <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 items-end">
-                <div className="col-span-2">
-                  <label className="block text-xs text-slate-500 mb-1">
-                    {isEn ? 'MC Smart Program' : 'Programma MC Smart'}
-                  </label>
-                  <select
-                    value={step.program}
-                    onChange={(e) => {
-                      const nextProg = e.target.value as McProgramMode;
-                      updateStep(step.id, {
-                        program: nextProg,
-                        speed: nextProg === 'manual' ? step.speed ?? 1 : null,
-                        temperatureC:
-                          step.temperatureC ?? MC_PROGRAMS[nextProg]?.defaultTempC ?? null,
-                      });
-                    }}
-                    className="w-full h-9 px-2.5 text-xs text-slate-900 bg-white border border-slate-300 rounded-lg"
+                  <button
+                    type="button"
+                    onClick={() => removeStep(step.id)}
+                    aria-label={`${isEn ? 'Remove Step' : 'Rimuovi Step'} ${index + 1}`}
+                    className="h-8 px-2 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
                   >
-                    {Object.values(MC_PROGRAMS).map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {formatProgramLabel(p.id, lang)}
-                      </option>
-                    ))}
-                  </select>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Delete' : 'Elimina'}</span>
+                  </button>
                 </div>
 
-                <div>
-                  <label className="block text-xs text-slate-500 mb-1">
-                    {isEn ? 'Duration (sec)' : 'Durata (sec)'}
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={10}
-                    value={step.durationSec}
-                    onChange={(e) =>
-                      updateStep(step.id, { durationSec: Math.max(0, Number(e.target.value) || 0) })
-                    }
-                    className="w-full h-9 px-2.5 text-xs font-mono tabular-nums text-slate-900 border border-slate-300 rounded-lg"
-                  />
-                </div>
+                <textarea
+                  rows={2}
+                  aria-label={`${isEn ? 'Instructions Step' : 'Istruzioni Step'} ${index + 1}`}
+                  value={step.instruction}
+                  onChange={(e) => updateStep(step.id, { instruction: e.target.value })}
+                  className="w-full p-3 text-sm text-slate-800 border border-slate-300 rounded-lg focus:outline-none focus:border-[#166534]"
+                />
 
-                <div>
-                  <label className="block text-xs text-slate-500 mb-1">Temp (°C)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={130}
-                    placeholder="—"
-                    value={step.temperatureC ?? ''}
-                    onChange={(e) =>
-                      updateStep(step.id, {
-                        temperatureC: e.target.value === '' ? null : Number(e.target.value),
-                      })
-                    }
-                    className="w-full h-9 px-2.5 text-xs font-mono tabular-nums text-slate-900 border border-slate-300 rounded-lg"
-                  />
-                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 items-end">
+                  <div className="col-span-2">
+                    <label className="block text-xs text-slate-500 mb-1">
+                      {isEn ? 'Step Type / MC Program' : 'Tipo Passaggio / Programma MC'}
+                    </label>
+                    <select
+                      value={step.program}
+                      onChange={(e) => {
+                        const nextProg = e.target.value as McProgramMode;
+                        const nextIsOff = nextProg === 'prep' || nextProg === 'external';
+                        updateStep(step.id, {
+                          program: nextProg,
+                          speed: nextProg === 'manual' ? step.speed ?? 1 : null,
+                          temperatureC:
+                            nextProg === 'prep'
+                              ? null
+                              : nextProg === 'external'
+                                ? step.temperatureC
+                                : Math.min(
+                                    130,
+                                    step.temperatureC ?? MC_PROGRAMS[nextProg]?.defaultTempC ?? 0
+                                  ) || null,
+                          reverse: nextIsOff ? false : step.reverse,
+                          useBladeCover: nextIsOff ? false : step.useBladeCover,
+                        });
+                      }}
+                      className="w-full h-9 px-2.5 text-xs text-slate-900 bg-white border border-slate-300 rounded-lg"
+                    >
+                      {Object.values(MC_PROGRAMS).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {formatProgramLabel(p.id, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                <div>
-                  <label className="block text-xs text-slate-500 mb-1">
-                    {isEn ? 'Speed (1-10)' : 'Velocità (1-10)'}
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    disabled={step.program !== 'manual'}
-                    placeholder={step.program === 'manual' ? '1' : 'Auto'}
-                    value={step.program === 'manual' ? (step.speed ?? 1) : ''}
-                    onChange={(e) =>
-                      updateStep(step.id, {
-                        speed: Math.min(10, Math.max(1, Number(e.target.value) || 1)),
-                      })
-                    }
-                    className="w-full h-9 px-2.5 text-xs font-mono tabular-nums text-slate-900 border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-400"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <div>
+                    <label className="block text-xs text-slate-500 mb-1">
+                      {isEn ? 'Duration (sec)' : 'Durata (sec)'}
+                    </label>
                     <input
-                      type="checkbox"
-                      checked={step.reverse}
-                      onChange={(e) => updateStep(step.id, { reverse: e.target.checked })}
-                      className="rounded border-slate-300 text-[#166534] focus:ring-[#166534]"
+                      type="number"
+                      min={0}
+                      step={10}
+                      value={step.durationSec}
+                      onChange={(e) =>
+                        updateStep(step.id, { durationSec: Math.max(0, Number(e.target.value) || 0) })
+                      }
+                      className="w-full h-9 px-2.5 text-xs font-mono tabular-nums text-slate-900 border border-slate-300 rounded-lg"
                     />
-                    <span>{isEn ? 'Reverse' : 'Antiorario'}</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-slate-500 mb-1">
+                      {step.program === 'external'
+                        ? isEn
+                          ? 'Oven Temp (°C)'
+                          : 'Temp Forno (°C)'
+                        : 'Temp (°C)'}
+                    </label>
                     <input
-                      type="checkbox"
-                      checked={step.useBladeCover}
-                      onChange={(e) => updateStep(step.id, { useBladeCover: e.target.checked })}
-                      className="rounded border-slate-300 text-[#166534] focus:ring-[#166534]"
+                      type="number"
+                      min={0}
+                      max={step.program === 'external' ? 260 : 130}
+                      disabled={step.program === 'prep'}
+                      placeholder="—"
+                      value={step.program === 'prep' ? '' : (step.temperatureC ?? '')}
+                      onChange={(e) =>
+                        updateStep(step.id, {
+                          temperatureC: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      className="w-full h-9 px-2.5 text-xs font-mono tabular-nums text-slate-900 border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-400"
                     />
-                    <span>{isEn ? 'Blade cover' : 'Coprilame'}</span>
-                  </label>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-slate-500 mb-1">
+                      {isEn ? 'Speed (1-10)' : 'Velocità (1-10)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      disabled={step.program !== 'manual'}
+                      placeholder={
+                        step.program === 'manual' ? '1' : isOffDeviceOrPrep ? '—' : 'Auto'
+                      }
+                      value={step.program === 'manual' ? (step.speed ?? 1) : ''}
+                      onChange={(e) =>
+                        updateStep(step.id, {
+                          speed: Math.min(10, Math.max(1, Number(e.target.value) || 1)),
+                        })
+                      }
+                      className="w-full h-9 px-2.5 text-xs font-mono tabular-nums text-slate-900 border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-400"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      className={`inline-flex items-center gap-2 text-xs ${
+                        isOffDeviceOrPrep
+                          ? 'text-slate-400 cursor-not-allowed'
+                          : 'text-slate-700 cursor-pointer'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={isOffDeviceOrPrep}
+                        checked={isOffDeviceOrPrep ? false : step.reverse}
+                        onChange={(e) => updateStep(step.id, { reverse: e.target.checked })}
+                        className="rounded border-slate-300 text-[#166534] focus:ring-[#166534] disabled:opacity-40"
+                      />
+                      <span>{isEn ? 'Reverse' : 'Antiorario'}</span>
+                    </label>
+                    <label
+                      className={`inline-flex items-center gap-2 text-xs ${
+                        isOffDeviceOrPrep
+                          ? 'text-slate-400 cursor-not-allowed'
+                          : 'text-slate-700 cursor-pointer'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={isOffDeviceOrPrep}
+                        checked={isOffDeviceOrPrep ? false : step.useBladeCover}
+                        onChange={(e) => updateStep(step.id, { useBladeCover: e.target.checked })}
+                        className="rounded border-slate-300 text-[#166534] focus:ring-[#166534] disabled:opacity-40"
+                      />
+                      <span>{isEn ? 'Blade cover' : 'Coprilame'}</span>
+                    </label>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

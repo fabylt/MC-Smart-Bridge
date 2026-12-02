@@ -184,6 +184,7 @@ export const api = {
     forceReimport?: boolean;
     coverImageUrl?: string | null;
     language?: 'it' | 'en';
+    sourceMode?: 'auto' | 'mc_smart_native' | 'convert';
   }) =>
     apiFetch<{
       recipe: ConvertedRecipe;

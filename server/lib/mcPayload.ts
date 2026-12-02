@@ -428,6 +428,7 @@ export function buildRawSmartMode(step: RecipeStep): RawMcSmartMode {
 
   switch (step.program) {
     case 'prep':
+    case 'external':
       return null;
 
     case 'turbo': {

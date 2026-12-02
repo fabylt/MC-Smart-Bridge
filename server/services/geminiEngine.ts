@@ -10,6 +10,11 @@ import {
   type RecipeStep,
 } from '../../src/shared/types';
 import { evaluateBowlCapacity, scaleAllIngredients } from '../lib/scaling';
+import {
+  detectRecipeSourceKind,
+  looksLikeExternalOffDeviceStep,
+  type RecipeSourceMode,
+} from '../lib/recipeSource';
 
 const PRIMARY_MODEL = 'gemini-4-hydrogen';
 const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
@@ -117,10 +122,15 @@ function createGeminiClient(): GoogleGenAI {
 const recipeConversionSchema: Schema = {
   type: Type.OBJECT,
   properties: {
-    title: { type: Type.STRING, description: 'Titolo pulito in italiano della ricetta.' },
+    isNativeMcSmart: {
+      type: Type.BOOLEAN,
+      description:
+        'True se la ricetta sorgente è già scritta per Monsieur Cuisine Smart (elaborare solo i passaggi senza convertire); false se tradizionale o Bimby/Thermomix.',
+    },
+    title: { type: Type.STRING, description: 'Titolo pulito della ricetta.' },
     description: {
       type: Type.STRING,
-      description: 'Breve descrizione culinaria (2-3 frasi) della ricetta adattata per Monsieur Cuisine Smart.',
+      description: 'Breve descrizione culinaria (2-3 frasi) della ricetta per Monsieur Cuisine Smart.',
     },
     category: {
       type: Type.STRING,
@@ -193,7 +203,8 @@ const recipeConversionSchema: Schema = {
           stepNumber: { type: Type.INTEGER },
           instruction: {
             type: Type.STRING,
-            description: 'Testo chiaro dello step per Monsieur Cuisine Smart.',
+            description:
+              'Testo completo e chiaro del passaggio (include sia i passaggi nel Monsieur Cuisine sia quelli esterni come forno, spennellatura, lievitazione, riposo, impiattamento).',
           },
           program: {
             type: Type.STRING,
@@ -207,26 +218,34 @@ const recipeConversionSchema: Schema = {
               'frullare',
               'turbo',
               'prep',
+              'external',
             ],
           },
-          durationSec: { type: Type.INTEGER, description: 'Durata in secondi (0 se solo preparazione).' },
+          durationSec: {
+            type: Type.INTEGER,
+            description:
+              'Durata in secondi (0 se solo preparazione manuale senza timer; per step external come forno/lievitazione puoi indicare i secondi ma verrà sempre trattato come step testuale).',
+          },
           temperatureC: {
             type: Type.INTEGER,
             nullable: true,
-            description: 'Temperatura in °C (37-130) oppure null se a freddo.',
+            description:
+              'Temperatura in °C (37-130 per boccale Monsieur Cuisine, fino a 260 per step external di cottura al forno, oppure null se a freddo).',
           },
           speed: {
             type: Type.INTEGER,
             nullable: true,
-            description: 'Velocità 1-10 solo per modalità manual; null per programmi automatici o prep.',
+            description:
+              'Velocità 1-10 solo per modalità manual nel boccale; null per programmi automatici, prep o external.',
           },
           reverse: {
             type: Type.BOOLEAN,
-            description: 'True per senso antiorario quando si mescola senza tritare.',
+            description: 'True per senso antiorario nel boccale; sempre false per prep ed external.',
           },
           useBladeCover: {
             type: Type.BOOLEAN,
-            description: 'True se è consigliato il Coprilame per proteggere carne/verdure/legumi.',
+            description:
+              'True se è consigliato il Coprilame nel boccale; sempre false per prep ed external.',
           },
           accessoryNote: { type: Type.STRING, nullable: true },
         },
@@ -279,6 +298,7 @@ const recipeConversionSchema: Schema = {
               'frullare',
               'turbo',
               'prep',
+              'external',
             ],
           },
           originalDurationSec: { type: Type.INTEGER, nullable: true },
@@ -293,6 +313,7 @@ const recipeConversionSchema: Schema = {
     notes: { type: Type.STRING, nullable: true },
   },
   required: [
+    'isNativeMcSmart',
     'title',
     'description',
     'category',
@@ -310,16 +331,27 @@ const recipeConversionSchema: Schema = {
   ],
 };
 
-const SYSTEM_INSTRUCTION = `Sei uno chef ingegnere specializzato nel robot da cucina Silvercrest Monsieur Cuisine Smart (MC3.0) e nella conversione di ricette tradizionali o Bimby/Thermomix.
-Devi trasformare la ricetta sorgente in un JSON strutturato ottimizzato per Monsieur Cuisine Smart rispettando RIGOROSAMENTE queste regole tecniche:
+const SYSTEM_INSTRUCTION = `Sei uno chef ingegnere specializzato nel robot da cucina Silvercrest Monsieur Cuisine Smart (MC3.0).
+Devi produrre un JSON strutturato impeccabile per Monsieur Cuisine Smart rispettando RIGOROSAMENTE queste regole tecniche:
 
-1. RIPROPORZIONAMENTO INTELLIGENTE (Target: 5 porzioni abbondanti):
-   - Se la ricetta originale è per 4 porzioni o meno, imposta il moltiplicatore richiesto (di default 1.5x, producendo 5 porzioni abbondanti).
-   - Marca con "isSeasoning: true" sale, pepe, spezie, peperoncino, aglio, zucchero e olio del soffritto (verranno scalati non linearmente max 1.2x–1.3x).
+0. RICETTE GIÀ PER MONSIEUR CUISINE SMART (SOLO ELABORAZIONE PASSAGGI — NESSUNA CONVERSIONE):
+   - Verifica innanzitutto se la ricetta sorgente è GIÀ scritta per Monsieur Cuisine Smart (o Monsieur Cuisine Connect/Plus/Smart) oppure se l'utente ha attivato la modalità nativa MC Smart.
+   - SE LA RICETTA È GIÀ PER MONSIEUR CUISINE SMART:
+     * Imposta "isNativeMcSmart": true.
+     * NON convertire e NON modificare i parametri macchina originali della ricetta (programma, durata, temperatura, velocità, senso antiorario, farfalla, cestello, coprilame).
+     * Limitati a elaborare, pulire e strutturare fedelmente ogni passaggio originale nei campi JSON corrispondenti (mappatura 1:1).
+     * NON sostituire passaggi manuali con altri programmi e NON alterare i tempi di cottura originali (se il moltiplicatore richiesto è 1x).
+     * Lascia "proposedChanges" vuoto [] (includi al massimo una voce "scaling_adjustment" solo se il moltiplicatore richiesto è diverso da 1.0x).
+   - SE LA RICETTA È TRADIZIONALE (pentola, padella, a mano) O PER BIMBY / THERMOMIX:
+     * Imposta "isNativeMcSmart": false e applica la conversione e ottimizzazione meccanica descritta al punto 2.
+
+1. RIPROPORZIONAMENTO INTELLIGENTE:
+   - Rispetta sempre il moltiplicatore richiesto dall'utente (es. 1.0x mantiene le dosi originali; 1.5x scala gli ingredienti principali verso 5 porzioni abbondanti).
+   - Marca con "isSeasoning: true" sale, pepe, spezie, peperoncino, aglio, zucchero e olio del soffritto (verranno scalati non linearmente max 1.2x–1.3x quando moltiplicatore > 1).
    - Fornisci sempre "originalAmount" (quantità originale della ricetta) per ogni ingrediente numerico.
-   - Adegua i tempi di cottura quando si scala verso l'alto (+1/+2 min su soffritti, +2/+3 min su bolliture).
+   - SOLO se "isNativeMcSmart": false e si scala verso l'alto (>= 1.35x), adegua i tempi nel boccale (+1/+2 min su soffritti, +2/+3 min su bolliture).
 
-2. OTTIMIZZAZIONE MECCANICA E PROGRAMMI AUTOMATICI (ANTI-SFALDAMENTO):
+2. OTTIMIZZAZIONE MECCANICA E PROGRAMMI AUTOMATICI (SOLO SE "isNativeMcSmart": false):
    - La Velocità 1 del Monsieur Cuisine Smart (~120-130 rpm) è troppo veloce e continua per preparazioni delicate (spezzatini, risotti, legumi, verdure a cubetti, pasta risottata, ragù).
    - Sostituisci la modalità manuale continua con i programmi automatici nativi:
      * "rosolare": soffritti fino a 130°C, rosolatura carne o tostatura riso.
@@ -327,21 +359,36 @@ Devi trasformare la ricetta sorgente in un JSON strutturato ottimizzato per Mons
      * "cuocere": bolliture, pasta risottata, risotti in liquido, zuppe.
      * "impastare": impasti pane/pizza/dolci.
      * "vapore", "frullare", "turbo", "prep": dove appropriato.
-   - Quando serve comunque modalità "manual" per mescolare senza tagliare, imposta SEMPRE "reverse: true" (Antiorario) e "useBladeCover: true" (Coprilame).
+   - Quando serve comunque modalità "manual" nel boccale per mescolare senza tagliare, imposta SEMPRE "reverse: true" (Antiorario) e "useBladeCover: true" (Coprilame).
 
-3. CATEGORIE E NUTRIZIONE:
+3. COMPLETEZZA ASSOLUTA — INCLUDI SEMPRE TUTTI I PASSAGGI NON-MONSIEUR CUISINE ("external" / "prep"):
+   - Questa regola vale SEMPRE (sia per ricette già MC Smart sia per ricette convertite): NON OMETTERE MAI alcun passaggio che avviene fuori dal boccale, altrimenti la ricetta risulta incompleta!
+   - Includi nell'esatto ordine cronologico TUTTI i passaggi esterni al robot:
+     * preriscaldamento del forno e preparazione di teglie/stampi (imburrare, infarinare, carta forno);
+     * stesura, formatura, assemblaggio, farcitura, riposo in frigo, lievitazione;
+     * spennellatura finale (con uovo, tuorlo, latte, olio, burro fuso, glassa, granella, semi, zucchero);
+     * cottura in forno (statico o ventilato, temperatura esatta es. 180°C, durata esatta in minuti, prova stecchino), friggitrice ad aria, padella, griglia o microonde;
+     * raffreddamento, sformatura, spolverata di zucchero a velo, guarnizione e impiattamento finale.
+   - Per TUTTI questi passaggi esterni al Monsieur Cuisine, imposta SEMPRE:
+     * "program": "external" (oppure "prep" per preparazione/pesatura iniziale);
+     * "speed": null, "reverse": false, "useBladeCover": false;
+     * scrivi SEMPRE nel testo di "instruction" tutti i dettagli operativi completi (es. "Spennellare la superficie con tuorlo e latte", "Cuocere in forno statico preriscaldato a 180°C per 35-40 minuti fino a doratura").
+   - NON trasformare MAI una cottura al forno o in padella in un programma del boccale Monsieur Cuisine.
+
+4. CATEGORIE E NUTRIZIONE:
    - Mappa la categoria esattamente su una delle categorie ufficiali Monsieur Cuisine Italia: ${MC_CATEGORIES.join(', ')}.
    - Calcola accuratamente i 4 valori nutrizionali PER PORZIONE TARGET (kcal, proteine, carboidrati, grassi) basati sugli ingredienti scalati divisi per targetServings.
 
-4. PROPOSTE HUMAN-IN-THE-LOOP ("proposedChanges"):
-   - Documenta ogni sostituzione significativa (es. "Sostituito Step 3 manuale con programma 'Cottura lenta' per evitare che lo spezzatino si sfaldi", "Ingredienti principali scalati 1,5x con condimenti limitati a 1,25x", "Aggiunto +2 min al soffritto per volume maggiore", "Consigliato Coprilame").
-   - Per ogni modifica legata a uno step, compila stepIndex (0-based) e i parametri originali (originalProgram, originalDurationSec, originalTemperatureC, originalSpeed, originalReverse, originalUseBladeCover) così l'utente può accettare o rifiutare la modifica con un click.
+5. PROPOSTE HUMAN-IN-THE-LOOP ("proposedChanges"):
+   - SOLO quando "isNativeMcSmart": false (oppure se lo scaling != 1 richiede un avviso), documenta le sostituzioni significative effettuate (programmi automatici, scaling non lineare, tempi, capienza, coprilame) compilando stepIndex (0-based) e i parametri originali.
+   - Quando "isNativeMcSmart": true, NON proporre ottimizzazioni di programma/velocità/tempi.
 
-5. CHIAREZZA E COMPLETEZZA DEI PASSAGGI:
+6. CHIAREZZA E COMPLETEZZA DEI PASSAGGI:
    - Scrivi sempre istruzioni complete e chiare (non troncare mai le frasi).
-   - Quando un passaggio prevede preparazione manuale/aggiunta di molti ingredienti seguita da cottura/lavorazione nel boccale, descrivi chiaramente tutti gli ingredienti e gli accessori (es. farfalla, misurino, coprilame) senza abbreviare.`;
+   - Quando un passaggio prevede aggiunta di ingredienti e lavorazione nel boccale, descrivi chiaramente tutti gli ingredienti e gli accessori (es. farfalla, misurino, coprilame) senza abbreviare.`;
 
 interface RawGeminiRecipe {
+  isNativeMcSmart?: boolean;
   title: string;
   description: string;
   category: McCategory;
@@ -402,17 +449,38 @@ export async function convertRecipeWithGemini(params: {
   requestedMultiplier: number;
   servingsHint?: number | null;
   language?: 'it' | 'en';
+  sourceMode?: RecipeSourceMode;
 }): Promise<ConvertedRecipe> {
   const ai = createGeminiClient();
   const outputLang = params.language === 'en' ? 'en' : 'it';
+  const sourceMode: RecipeSourceMode = params.sourceMode || 'auto';
+  const heuristicSource = detectRecipeSourceKind(
+    params.rawText,
+    params.sourceUrl,
+    params.sourceDomain
+  );
+
   const languageDirective =
     outputLang === 'en'
       ? 'Output language: ENGLISH. Write title, description, ingredient names, step instructions, notes, and proposedChanges titles/reasons/summaries in clear, natural English. Keep the "category" field strictly matching one of the official enum strings.'
       : 'Lingua di output: ITALIANO. Scrivi titolo, descrizione, nomi ingredienti, istruzioni dei passaggi, note e proposedChanges in italiano naturale.';
 
+  let sourceModeDirective: string;
+  if (sourceMode === 'mc_smart_native' || (sourceMode === 'auto' && heuristicSource === 'mc_smart_native')) {
+    sourceModeDirective =
+      'MODALITÀ RICETTA NATIVA MONSIEUR CUISINE SMART: questa ricetta è GIÀ per Monsieur Cuisine Smart. Imposta "isNativeMcSmart": true. NON convertire né modificare programmi, velocità, temperature, tempi o accessori originali: elabora e struttura fedelmente tutti i passaggi (inclusi tutti i passaggi esterni come cottura al forno, spennellatura finale, lievitazione, riposo, impiattamento con program="external").';
+  } else if (sourceMode === 'convert' || heuristicSource === 'convert_needed') {
+    sourceModeDirective =
+      'MODALITÀ CONVERSIONE: questa ricetta è tradizionale o Bimby/Thermomix. Imposta "isNativeMcSmart": false, converti i passaggi da robot per Monsieur Cuisine Smart E mantieni comunque TUTTI i passaggi esterni non-Monsieur Cuisine (cottura al forno, spennellatura finale, lievitazione, riposo, impiattamento) con program="external".';
+  } else {
+    sourceModeDirective =
+      'RILEVAMENTO AUTOMATICO SORGENTE: verifica se la ricetta è già scritta per Monsieur Cuisine Smart (in tal caso imposta "isNativeMcSmart": true ed elabora fedelmente i passaggi senza convertirli) oppure se è tradizionale/Bimby (imposta "isNativeMcSmart": false e convertila). In ENTRAMBI i casi includi SEMPRE tutti i passaggi esterni non-Monsieur Cuisine (forno, spennellatura finale, riposo, impiattamento) con program="external".';
+  }
+
   const userPrompt = [
     languageDirective,
-    `Moltiplicatore target richiesto dall'utente: ${params.requestedMultiplier}x (se la ricetta è già >= 6 porzioni, rispetta comunque il moltiplicatore richiesto ${params.requestedMultiplier}x).`,
+    sourceModeDirective,
+    `Moltiplicatore target richiesto dall'utente: ${params.requestedMultiplier}x (rispetta esattamente ${params.requestedMultiplier}x).`,
     params.servingsHint ? `Indicazione porzioni rilevate dalla sorgente: ${params.servingsHint}.` : '',
     params.sourceUrl ? `URL sorgente: ${params.sourceUrl}` : 'Sorgente: Testo libero incollato dall’utente.',
     '',
@@ -469,20 +537,57 @@ export async function convertRecipeWithGemini(params: {
   const scaledIngredients = scaleAllIngredients(baseIngredients, appliedMultiplier);
   const bowlCapacity = evaluateBowlCapacity(scaledIngredients);
 
-  const steps: RecipeStep[] = (parsed.steps || []).map((s, idx) => ({
-    id: crypto.randomUUID(),
-    stepNumber: idx + 1,
-    instruction: s.instruction.trim(),
-    program: s.program || 'manual',
-    durationSec: Math.max(0, Math.round(s.durationSec || 0)),
-    temperatureC: typeof s.temperatureC === 'number' ? Math.round(s.temperatureC) : null,
-    speed: s.program === 'manual' && typeof s.speed === 'number' ? Math.min(10, Math.max(1, Math.round(s.speed))) : null,
-    reverse: Boolean(s.reverse),
-    useBladeCover: Boolean(s.useBladeCover),
-    accessoryNote: s.accessoryNote?.trim() || undefined,
-  }));
+  const isNativeMcSmart =
+    sourceMode === 'mc_smart_native'
+      ? true
+      : sourceMode === 'convert'
+        ? false
+        : heuristicSource === 'mc_smart_native'
+          ? true
+          : Boolean(parsed.isNativeMcSmart);
 
-  const proposedChanges: ProposedChange[] = (parsed.proposedChanges || []).map((c) => {
+  const steps: RecipeStep[] = (parsed.steps || []).map((s, idx) => {
+    const rawTemp = typeof s.temperatureC === 'number' ? Math.round(s.temperatureC) : null;
+    const instruction = s.instruction.trim();
+    let program: McProgramMode = s.program || 'manual';
+
+    // Safety guard: never let an oven/air-fryer/brushing external step become a bowl machine step
+    if (
+      program !== 'prep' &&
+      program !== 'external' &&
+      looksLikeExternalOffDeviceStep(instruction, rawTemp)
+    ) {
+      program = 'external';
+    }
+
+    const isOffDeviceOrPrep = program === 'prep' || program === 'external';
+    const safeTemp =
+      rawTemp === null
+        ? null
+        : program === 'external'
+          ? Math.min(260, Math.max(0, rawTemp))
+          : program === 'prep'
+            ? null
+            : Math.min(130, Math.max(0, rawTemp));
+
+    return {
+      id: crypto.randomUUID(),
+      stepNumber: idx + 1,
+      instruction,
+      program,
+      durationSec: Math.max(0, Math.round(s.durationSec || 0)),
+      temperatureC: safeTemp,
+      speed:
+        !isOffDeviceOrPrep && program === 'manual' && typeof s.speed === 'number'
+          ? Math.min(10, Math.max(1, Math.round(s.speed)))
+          : null,
+      reverse: isOffDeviceOrPrep ? false : Boolean(s.reverse),
+      useBladeCover: isOffDeviceOrPrep ? false : Boolean(s.useBladeCover),
+      accessoryNote: s.accessoryNote?.trim() || undefined,
+    };
+  });
+
+  let proposedChanges: ProposedChange[] = (parsed.proposedChanges || []).map((c) => {
     const idx =
       typeof c.stepIndex === 'number' && c.stepIndex >= 0 && c.stepIndex < steps.length
         ? c.stepIndex
@@ -529,6 +634,15 @@ export async function convertRecipeWithGemini(params: {
           : undefined,
     };
   });
+
+  // For native Monsieur Cuisine Smart recipes, strip any unsolicited machine-conversion proposals
+  if (isNativeMcSmart) {
+    proposedChanges = proposedChanges.filter(
+      (c) =>
+        c.type === 'capacity_safety' ||
+        (c.type === 'scaling_adjustment' && Math.abs(appliedMultiplier - 1) > 0.01)
+    );
+  }
 
   // Add automatic capacity warning proposal if bowl is near/over 3L and AI didn't already list one
   if (
@@ -580,6 +694,7 @@ export async function convertRecipeWithGemini(params: {
     steps,
     proposedChanges,
     bowlCapacity,
+    isNativeMcSmart,
     notes: parsed.notes?.trim() || undefined,
   };
 }

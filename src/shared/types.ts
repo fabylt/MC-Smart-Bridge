@@ -79,7 +79,8 @@ export type McProgramMode =
   | 'vapore'
   | 'frullare'
   | 'turbo'
-  | 'prep';
+  | 'prep'
+  | 'external';
 
 export interface McProgramMeta {
   id: McProgramMode;
@@ -159,7 +160,16 @@ export const MC_PROGRAMS: Record<McProgramMode, McProgramMeta> = {
     id: 'prep',
     label: 'Preparazione / Bilancia',
     mcInternalKey: 'text',
-    description: 'Passaggio manuale senza motore (pesatura, assemblaggio, servizio)',
+    description: 'Passaggio manuale senza motore (pesatura, preparazione nel boccale)',
+    defaultTempC: null,
+    supportsReverse: false,
+  },
+  external: {
+    id: 'external',
+    label: 'Fuori dal boccale (Forno / Manuale)',
+    mcInternalKey: 'text',
+    description:
+      'Passaggio esterno al Monsieur Cuisine (forno, spennellatura, lievitazione, riposo, padella, impiattamento)',
     defaultTempC: null,
     supportsReverse: false,
   },
@@ -241,6 +251,7 @@ export interface ConvertedRecipe {
   steps: RecipeStep[];
   proposedChanges: ProposedChange[];
   bowlCapacity: BowlCapacityReport;
+  isNativeMcSmart?: boolean;
   notes?: string;
 }
 
